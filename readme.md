@@ -148,3 +148,7 @@ docker run --rm -p 8090:8080 namecard-marker:latest
 - 每次改完欄位都會重新生成整個 PDF（約 1 秒）；如要更快可改生成器加 preview-only 模式（跳過 PDF／vectorcraft）。
 - QR 沿用舊卡固定向量；動態 QR、列印出血版（90×54mm 獨立卡）等屬未做擴充（非現行需求）。
 - 舊 staff baseline 及 old two-column roles 屬歷史；現行 Round 23c 規則以 `master_rules.md` v3.9（§0、§5.3、§5.9、§5.10）為準。
+
+## 授權
+
+本專案以 MIT License 授權，詳見 [LICENSE](LICENSE)。第三方元件（VectorCraft CLI、字型、圖示等）聲明見 [NOTICE](NOTICE)。
