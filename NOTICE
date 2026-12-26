@@ -1,0 +1,28 @@
+namecard-marker — Third-party notices
+====================================
+
+VectorCraft app icon
+--------------------
+File(s): app/static/index.html (inline 64x64 PNG data URI, displayed 18x18px in #vcBtn)
+         build-context/static/index.html (same inline data URI)
+
+Source:  https://github.com/storytold/vectorcraft/tree/main/assets/app-icon
+         commit 44b0713cfc68d0935baf60be0702d529cbc5da07
+         assets/app-icon/hicolor/64x64/apps/ai.storyteller.vectorcraft.png
+
+Copyright: VectorCraft app icon (c) ArtCraft Team — original artwork drawn in ArtCraft
+           for VectorCraft, vectorised and rendered by packaging/icons.sh.
+
+Licence:   MIT OR Apache-2.0 (assets/app-icon/LICENSE.txt)
+           - MIT:    https://opensource.org/licenses/MIT
+           - Apache: https://www.apache.org/licenses/LICENSE-2.0
+
+Use:       Used only to identify the "下載 VectorCraft" (Download VectorCraft) action
+           in this internal name-card tool. No ArtCraft wordmark or ArtCraft logo
+           (docs/brand/, LICENSE-brand.txt, trademark, not open source) is used.
+
+Palette:   Official VectorCraft app-icon colours (assets/app-icon/README.md):
+           #e8573f (field), #efe9dc (paper), #0b0b0c (ink). The #vcBtn button uses
+           paper background, ink text and field-coloured border.
+
+The icon is embedded as a data URI inside index.html; no runtime network request is made.

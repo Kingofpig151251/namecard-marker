@@ -1,0 +1,23 @@
+# Internal / local-only (not needed for open-source build)
+deploy/
+deploy-test/
+reports/
+test_out/
+skills/
+/vendor/
+build-context.tar
+wsl_*.sh
+
+# Duplicate source (build-context/ is the Docker build source)
+app/
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyc
+
+# OS/editor
+.DS_Store
+Thumbs.db
+*.log
