@@ -8,15 +8,16 @@ on:
 
 permissions:
   contents: read
-  packages: write
-  actions: write
 
 jobs:
   clean-packages:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     steps:
       - name: Delete old GHCR image versions (keep newest 10)
-        uses: actions/delete-package-versions@v5
+        uses: actions/delete-package-versions@e5bc658cc4c965c472efe991f8beea3981499c55 # v5
         with:
           package-name: namecard-marker
           package-type: container
@@ -24,6 +25,9 @@ jobs:
 
   clean-caches:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
     steps:
       - name: Prune GitHub Actions caches older than 7 days
         env:

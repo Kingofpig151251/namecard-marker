@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -390,8 +391,8 @@ def run_generator(fields, want_pdf=False, want_vectorcraft=False, png_width=1400
         if preview_lenient:
             cmd.append("--preview-lenient")
         env = os.environ.copy()
-        if os.path.isdir("/root"):
-            env.setdefault("HOME", "/root")
+        if not env.get("HOME"):
+            env["HOME"] = os.path.expanduser("~")
         t0 = time.time()
         with GEN_SEM:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
@@ -595,7 +596,7 @@ def main():
             sys.exit(1)
     if not os.access(CLI, os.X_OK):
         try:
-            os.chmod(CLI, 0o755)
+            CLI.chmod(CLI.stat().st_mode | stat.S_IXUSR)
         except Exception:
             pass
     if AUTH:
