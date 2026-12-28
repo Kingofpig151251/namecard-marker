@@ -12,6 +12,8 @@ import json
 import os
 import re
 import shutil
+import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -390,8 +392,8 @@ def run_generator(fields, want_pdf=False, want_vectorcraft=False, png_width=1400
         if preview_lenient:
             cmd.append("--preview-lenient")
         env = os.environ.copy()
-        if os.path.isdir("/root"):
-            env.setdefault("HOME", "/root")
+        if not env.get("HOME"):
+            env["HOME"] = os.path.expanduser("~")
         t0 = time.time()
         with GEN_SEM:
             proc = subprocess.run(cmd, capture_output=True, text=True, timeout=120, env=env)
@@ -595,13 +597,21 @@ def main():
             sys.exit(1)
     if not os.access(CLI, os.X_OK):
         try:
-            os.chmod(CLI, 0o755)
+            CLI.chmod(CLI.stat().st_mode | stat.S_IXUSR)
         except Exception:
             pass
     if AUTH:
         sys.stderr.write("Basic auth enabled\n")
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
+    tls_cert = os.environ.get("NAMECARD_TLS_CERT", "").strip()
+    tls_key = os.environ.get("NAMECARD_TLS_KEY", "").strip()
+    if tls_cert and tls_key:
+        tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls_context.load_cert_chain(certfile=tls_cert, keyfile=tls_key)
+        srv.socket = tls_context.wrap_socket(srv.socket, server_side=True)
+        sys.stderr.write("TLS enabled\n")
     sys.stderr.write(f"namecard-marker listening on {HOST}:{PORT}\n")
     try:
         srv.serve_forever()

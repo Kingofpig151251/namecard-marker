@@ -26,6 +26,7 @@ import argparse
 import csv
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -385,7 +386,7 @@ MAX_LEN = {
 # 只屬 master_rules 跨帶明文例外記錄，唔代表輸入端受理）。C03（4 行）兩版都 422。
 ROLE_COUNT_MAX = 3
 PNG_DEFAULT_WIDTH = 2400
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL_RE = re.compile(r"^[^@\s]+@(?:[^@\s.]+\.)+[^@\s.]+$")
 PHONE_RE = re.compile(r"^\+852 \d{4} \d{4}$")
 CARD_ID_RE = re.compile(r"^\d{4}-C\d{2}$")
 PLACEHOLDER_RE = re.compile(r"\{\{([a-z0-9_]+)\}\}")
@@ -420,7 +421,26 @@ def now_iso():
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
+def allowed_roots():
+    """Directories this CLI may read/write: cwd, temp and optional extras."""
+    roots = {os.path.realpath(os.getcwd()), os.path.realpath(tempfile.gettempdir())}
+    for raw in os.environ.get("NAMECARD_ALLOWED_ROOTS", "").split(os.pathsep):
+        if raw.strip():
+            roots.add(os.path.realpath(raw.strip()))
+    return roots
+
+
+def safe_path(path):
+    """Canonicalise a CLI-supplied path and confine it to allowed roots."""
+    resolved = os.path.realpath(path)
+    for root in allowed_roots():
+        if resolved == root or resolved.startswith(root + os.sep):
+            return resolved
+    raise InputError("路徑不在允許目錄內：%s" % path)
+
+
 def sha256_file(path):
+    path = safe_path(path)
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
@@ -471,7 +491,18 @@ class Cli:
     def __init__(self, path):
         self.path = path
 
+    _ALLOWED_FLAGS = {"info", "run", "--in", "--commands", "-", "--export", "--width"}
+
     def _run(self, args, stdin_bytes=None, timeout=300):
+        for arg in args:
+            if (
+                not isinstance(arg, str)
+                or "\x00" in arg
+                or "\n" in arg
+                or "\r" in arg
+                or (arg.startswith("-") and arg not in self._ALLOWED_FLAGS)
+            ):
+                raise MasterError("vectorcraft-cli 參數無效：%r" % (arg,))
         try:
             p = subprocess.run(
                 [self.path] + args,
@@ -961,6 +992,7 @@ def load_committee_master(cli, master_path):
 # ---------------------------------------------------------------------------
 
 def read_csv(path):
+    path = safe_path(path)
     if not os.path.isfile(path):
         raise InputError("找不到輸入 CSV：%s" % path)
     try:
@@ -2101,7 +2133,7 @@ def probe_card(cli, master_ctx, row, values, meta):
     field_shrink = {}
     field_shrink["name_zh"] = {
         "base_pt": 13.0, "selected_pt": name["zh_size_pt"],
-        "shrunk": name["zh_size_pt"] != 13.0, "mode": "point",
+        "shrunk": not math.isclose(name["zh_size_pt"], 13.0), "mode": "point",
         "limit_pt": CONTENT_WIDTH,
         "measured_width_pt": name["zh_width_pt"],
         "layout": name["layout"],
@@ -2111,7 +2143,7 @@ def probe_card(cli, master_ctx, row, values, meta):
     }
     field_shrink["name_en"] = {
         "base_pt": 10.0, "selected_pt": name["en_size_pt"],
-        "shrunk": name["en_size_pt"] != 10.0, "mode": "point",
+        "shrunk": not math.isclose(name["en_size_pt"], 10.0), "mode": "point",
         "limit_pt": CONTENT_WIDTH,
         "measured_width_pt": name["en_width_pt"],
         "layout": name["layout"],
@@ -2121,7 +2153,7 @@ def probe_card(cli, master_ctx, row, values, meta):
     }
     field_shrink["qualifications"] = {
         "base_pt": 6.0, "selected_pt": quals["size_pt"],
-        "shrunk": quals["size_pt"] != 6.0, "mode": "point",
+        "shrunk": not math.isclose(quals["size_pt"], 6.0), "mode": "point",
         "limit_pt": QUALIFICATIONS_MAX_WIDTH,
         "measured_width_pt": quals["width_pt"],
         "runs_mode": quals["mode"], "fallback": quals["fallback"],
@@ -2131,7 +2163,7 @@ def probe_card(cli, master_ctx, row, values, meta):
     frame = roles["roles_zh_frame"]
     field_shrink["roles_zh"] = {
         "base_pt": 7.0, "selected_pt": roles["size_pt"],
-        "shrunk": roles["size_pt"] != 7.0, "mode": "area",
+        "shrunk": not math.isclose(roles["size_pt"], 7.0), "mode": "area",
         "layout": roles["layout"],
         "limit_pt": frame["width_pt"],
         "area_width_pt": frame["width_pt"],
@@ -2203,7 +2235,7 @@ def build_production_commands(master_ctx, selection):
             dx = 0.0
         if abs(dy) < 1e-9:
             dy = 0.0
-        if dx != 0.0 or dy != 0.0:
+        if dx or dy:
             commands.append({"command": "object.move", "params": {
                 "ids": [ids[fid]], "dx": dx, "dy": dy,
             }})
@@ -3191,7 +3223,7 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
     field_shrink = {
         "name_zh": {
             "base_pt": 13.0, "selected_pt": name["zh_size_pt"],
-            "shrunk": name["zh_size_pt"] != 13.0, "mode": "point",
+            "shrunk": not math.isclose(name["zh_size_pt"], 13.0), "mode": "point",
             "limit_pt": COMMITTEE_CONTENT_WIDTH, "measured_width_pt": name["zh_width_pt"],
             "layout": name["layout"], "gap_pt": name["gap_pt"],
             "combined_width_pt": name["combined_width_pt"], "candidates": name["candidates"],
@@ -3199,14 +3231,14 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
         },
         "name_en": {
             "base_pt": 10.0, "selected_pt": name["en_size_pt"],
-            "shrunk": name["en_size_pt"] != 10.0, "mode": "point",
+            "shrunk": not math.isclose(name["en_size_pt"], 10.0), "mode": "point",
             "limit_pt": COMMITTEE_CONTENT_WIDTH, "measured_width_pt": name["en_width_pt"],
             "layout": name["layout"], "gap_pt": name["gap_pt"],
             "combined_width_pt": name["combined_width_pt"], "candidates": name["candidates"],
         },
         "qualifications": {
             "base_pt": 6.0, "selected_pt": quals["size_pt"],
-            "shrunk": quals["size_pt"] != 6.0, "mode": "point",
+            "shrunk": not math.isclose(quals["size_pt"], 6.0), "mode": "point",
             "limit_pt": COMMITTEE_QUALIFICATIONS_MAX_WIDTH, "measured_width_pt": quals["width_pt"],
             "runs_mode": quals["mode"], "fallback": quals["fallback"],
             "candidates": quals["candidates"],
@@ -3216,7 +3248,7 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
     frame = roles["roles_zh_frame"]
     field_shrink["roles_zh"] = {
         "base_pt": 5.5, "selected_pt": roles["size_pt"],
-        "shrunk": roles["size_pt"] != 5.5, "mode": "area",
+        "shrunk": not math.isclose(roles["size_pt"], 5.5), "mode": "area",
         "layout": roles["layout"],
         "limit_pt": frame["width_pt"],
         "area_width_pt": frame["width_pt"],
@@ -3299,7 +3331,7 @@ def build_committee_commands(master_ctx, selection):
             dx = 0.0
         if abs(dy) < 1e-9:
             dy = 0.0
-        if dx != 0.0 or dy != 0.0:
+        if dx or dy:
             commands.append({"command": "object.move", "params": {"ids": [ids[fid]], "dx": dx, "dy": dy}})
 
     # 1) name (zh + optional title zh + en)
@@ -3855,6 +3887,7 @@ def card_manifest_base(row, selection, source_path):
 
 
 def write_manifest(out_dir, manifest, mode):
+    out_dir = safe_path(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8", newline="\n") as f:
         json.dump(manifest, f, ensure_ascii=False, indent=2)
@@ -3888,6 +3921,7 @@ def write_manifest(out_dir, manifest, mode):
 
 
 def write_dryrun_report(out_dir, manifest):
+    out_dir = safe_path(out_dir)
     lines = []
     lines.append("# S3 Dry-run 報告（%s）" % manifest["generated_at"])
     lines.append("")
@@ -4043,17 +4077,17 @@ def main(argv=None):
     except Exception:
         pass
     args = parse_args(argv)
-    out_dir = os.path.abspath(args.out)
-    input_path = os.path.abspath(args.input)
-    staff_master_path = os.path.abspath(args.master)
-    committee_master_path = os.path.abspath(
-        args.committee_master if args.committee_master
-        else os.path.join(os.path.dirname(staff_master_path), COMMITTEE_MASTER_BASENAME)
-    )
-    cli_path = os.path.abspath(args.cli)
     started = now_iso()
 
     try:
+        out_dir = safe_path(args.out)
+        input_path = safe_path(args.input)
+        staff_master_path = safe_path(args.master)
+        committee_master_path = safe_path(
+            args.committee_master if args.committee_master
+            else os.path.join(os.path.dirname(staff_master_path), COMMITTEE_MASTER_BASENAME)
+        )
+        cli_path = safe_path(args.cli)
         if not os.path.isfile(cli_path):
             raise MasterError("找不到 vectorcraft-cli：%s" % cli_path)
         cli = Cli(cli_path)
