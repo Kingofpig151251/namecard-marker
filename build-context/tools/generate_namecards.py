@@ -350,6 +350,70 @@ AREA_RULES = [
     ("FIELD_address_en", "address_en", ADDRESS_EN_WIDTH, AREA_LADDER),
 ]
 
+# Round 25：文字大小模式（auto＝現行自動縮字，完全不變；compact＝「細一級（固定）」，
+# 只試各欄 base 的下一級一次，唔 fit 即 GenerationError，唔會偷偷縮返或轉返標準）。
+# 開放 8 個內文欄（qualifications、office_zh/en、address_zh/en、tel/fax、mobile、email）；
+# name／name_title_zh／roles 唔開放，ladder／幾何完全不變。
+TEXT_SIZE_MODES = ("auto", "compact")
+TEXT_SIZE_MODE_DEFAULT = "auto"
+COMPACT_SIZES = {
+    "qualifications": 5.5,
+    "mobile": 6.5, "email": 6.5,
+    "office_zh": 6.5, "address_zh": 6.5,
+    "office_en": 6.5, "address_en": 6.5,
+    "tel": 6.5, "fax": 6.5,
+}
+COMPACT_MIN_PT = 5.5
+COMPACT_FIELDS = tuple(COMPACT_SIZES)
+
+
+def fixed_mode_enabled(text_size_mode):
+    return text_size_mode == "compact"
+
+
+def limiting_from_shrink(field_shrink, text_size_mode):
+    """Round 25：預覽提示用（新欄位，唔郁 summary.warnings）。
+    auto：某欄已用到 ladder 最細一級（再縮無路）→ severity=warn（可修，不阻下載）。
+    compact：固定細一級已通過 fit 檢查，無 limiting（唔 fit 會直接 GenerationError）。
+    """
+    out = []
+    for key in COMPACT_FIELDS:
+        fs = field_shrink.get(key) or {}
+        if fs.get("empty"):
+            continue
+        cands = fs.get("candidates") or []
+        sizes = [c.get("size_pt") for c in cands]
+        if text_size_mode == "compact":
+            continue
+        if sizes and fs.get("selected_pt") == sizes[-1]:
+            measured = fs.get("measured_width_pt")
+            if measured is None and cands:
+                for c in cands:
+                    if c.get("size_pt") == fs.get("selected_pt"):
+                        measured = c.get("width_pt")
+            out.append({
+                "field": key,
+                "field_id": fs.get("field_id"),
+                "mode": fs.get("mode") or "point",
+                "reason": "shrink_floor",
+                "text_size_mode": text_size_mode,
+                "measured_pt": measured,
+                "limit_pt": fs.get("limit_pt"),
+                "selected_pt": fs.get("selected_pt"),
+                "severity": "warn",
+            })
+    return out
+
+
+def probe_sizes(key, ladder, text_size_mode):
+    """probe 用候選清單：auto＝原本 ladder；compact＝該欄固定細一級（只有一個候選）。"""
+    if text_size_mode == "compact":
+        fixed = COMPACT_SIZES.get(key)
+        if fixed is not None:
+            return [fixed]
+    return list(ladder)
+
+
 FIELD_KEYS = [
     "name_zh", "name_en", "qualifications", "roles_zh",
     "mobile", "email", "office_zh", "office_en",
@@ -1512,7 +1576,7 @@ def probe_name(cli, master_ctx, values, card_id):
     }
 
 
-def _probe_quals_mode(cli, master_ctx, card_id, value, mode):
+def _probe_quals_mode(cli, master_ctx, card_id, value, mode, text_size_mode="auto"):
     qid = master_ctx["ids"]["FIELD_qualifications"]
     cmds = []
     labels = []
@@ -1521,8 +1585,9 @@ def _probe_quals_mode(cli, master_ctx, card_id, value, mode):
         cmds.append(cmd)
         labels.append(label)
 
+    ladder = probe_sizes("qualifications", QUALIFICATIONS_LADDER, text_size_mode)
     add({"command": "text.setText", "params": {"id": qid, "text": value}}, "quals_text")
-    for s in QUALIFICATIONS_LADDER:
+    for s in ladder:
         add({"command": "text.setStyle", "params": {
             "id": qid, "size": s, "leading": leading_14(s),
         }}, "quals_style:%s" % s)
@@ -1541,7 +1606,7 @@ def _probe_quals_mode(cli, master_ctx, card_id, value, mode):
             widths[s] = ws[str(qid)]
     candidates = []
     chosen = None
-    for s in QUALIFICATIONS_LADDER:
+    for s in ladder:
         if s not in widths:
             raise GenerationError("%s：qualifications 量度缺少 %spt" % (card_id, s))
         fits = widths[s] <= QUALIFICATIONS_MAX_WIDTH + 1e-6
@@ -1554,7 +1619,7 @@ def _probe_quals_mode(cli, master_ctx, card_id, value, mode):
     return candidates, widths, chosen
 
 
-def probe_qualifications(cli, master_ctx, values, card_id):
+def probe_qualifications(cli, master_ctx, values, card_id, text_size_mode="auto"):
     value = values["qualifications"]
     if not value:
         return {
@@ -1565,18 +1630,25 @@ def probe_qualifications(cli, master_ctx, values, card_id):
         }
     mode = "mixed"
     try:
-        candidates, widths, chosen = _probe_quals_mode(cli, master_ctx, card_id, value, "mixed")
+        candidates, widths, chosen = _probe_quals_mode(
+            cli, master_ctx, card_id, value, "mixed", text_size_mode)
     except GenerationError as e:
         msg = "%s %s" % (getattr(e, "message", ""), " ".join(str(x) for x in getattr(e, "details", [])))
         if "setRangeStyle" not in msg and "range" not in msg.lower():
             raise
         mode = "single_font_fallback"
         candidates, widths, chosen = _probe_quals_mode(
-            cli, master_ctx, card_id, value, "single_font_fallback"
+            cli, master_ctx, card_id, value, "single_font_fallback", text_size_mode
         )
     if chosen is None:
         details = ["qualifications 候選：" + json.dumps(candidates, ensure_ascii=False),
                    "值：%r" % value]
+        if text_size_mode == "compact":
+            raise GenerationError(
+                "%s：qualifications 於 %spt（細一級固定）仍超寬（上限 %spt）"
+                % (card_id, COMPACT_SIZES["qualifications"], QUALIFICATIONS_MAX_WIDTH),
+                details,
+            )
         raise GenerationError(
             "%s：qualifications 於 5.0pt 仍超寬（上限 %spt）" % (card_id, QUALIFICATIONS_MAX_WIDTH),
             details,
@@ -1599,7 +1671,7 @@ def probe_qualifications(cli, master_ctx, values, card_id):
     }
 
 
-def probe_point_fields(cli, master_ctx, values, card_id):
+def probe_point_fields(cli, master_ctx, values, card_id, text_size_mode="auto"):
     ids = master_ctx["ids"]
     cmds = []
     labels = []
@@ -1612,9 +1684,10 @@ def probe_point_fields(cli, master_ctx, values, card_id):
         val = values[key]
         if not val:
             continue
+        cand_sizes = probe_sizes(key, sizes, text_size_mode)
         add({"command": "text.setText", "params": {"id": ids[fid], "text": val}},
             "point_text:%s" % fid)
-        for s in sizes:
+        for s in cand_sizes:
             add({"command": "text.setStyle", "params": {
                 "id": ids[fid], "size": s, "leading": leading_14(s),
             }}, "point_style:%s:%s" % (fid, s))
@@ -1636,18 +1709,20 @@ def probe_point_fields(cli, master_ctx, values, card_id):
     details = []
     for fid, key, limit, sizes in POINT_RULES:
         base = sizes[0]
+        fixed = probe_sizes(key, sizes, text_size_mode)
+        is_fixed = text_size_mode == "compact" and key in COMPACT_SIZES
         val = values[key]
         if not val:
             selected_sizes[key] = base
             field_shrink[key] = {
                 "base_pt": base, "selected_pt": base, "shrunk": False,
                 "mode": "point", "limit_pt": limit, "measured_width_pt": 0.0,
-                "empty": True,
+                "empty": True, "fixed": is_fixed,
             }
             continue
         cand = []
         chosen = None
-        for s in sizes:
+        for s in fixed:
             w = widths.get((fid, s))
             if w is None:
                 raise GenerationError("%s：量度唔到 %s 於 %spt 的寬度" % (card_id, key, s))
@@ -1656,18 +1731,25 @@ def probe_point_fields(cli, master_ctx, values, card_id):
             if fits and chosen is None:
                 chosen = s
         if chosen is None:
-            errors.append(
-                "%s：%s 在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
-                % (card_id, key, sizes[-1], widths[(fid, sizes[-1])], limit, val)
-            )
+            if is_fixed:
+                errors.append(
+                    "%s：%s 於 %spt（細一級固定）仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
+                    % (card_id, key, fixed[-1], widths[(fid, fixed[-1])], limit, val)
+                )
+            else:
+                errors.append(
+                    "%s：%s 在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
+                    % (card_id, key, sizes[-1], widths[(fid, sizes[-1])], limit, val)
+                )
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
-            chosen = sizes[-1]
+            chosen = fixed[-1]
         selected_sizes[key] = chosen
         field_shrink[key] = {
             "base_pt": base, "selected_pt": chosen,
-            "shrunk": chosen != base, "mode": "point",
+            "shrunk": (chosen != base) and not is_fixed, "mode": "point",
             "limit_pt": limit,
             "measured_width_pt": r3(widths[(fid, chosen)]),
+            "fixed": is_fixed,
             "candidates": cand,
         }
     if errors:
@@ -1675,7 +1757,7 @@ def probe_point_fields(cli, master_ctx, values, card_id):
     return {"selected_sizes": selected_sizes, "field_shrink": field_shrink, "widths": widths}
 
 
-def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
+def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT, text_size_mode="auto"):
     """§5.4：T｜F 同一行；只有 fax 去 pipe；兩者一併縮字；空值不留孤立前綴。"""
     ids = master_ctx["ids"]
     tel_id = ids["FIELD_tel"]
@@ -1684,12 +1766,14 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
     fax_text = values["fax"]
     master_fax_x = master_ctx["fields"]["FIELD_fax"]["master_x_pt"]
     base = 7.0
+    ladder = probe_sizes("tel", TEL_FAX_LADDER, text_size_mode)
+    is_fixed = text_size_mode == "compact"
 
     def empty_entry():
         return {
             "base_pt": base, "selected_pt": base, "shrunk": False,
             "mode": "point", "limit_pt": TEL_FAX_MAX_WIDTH,
-            "measured_width_pt": 0.0, "empty": True,
+            "measured_width_pt": 0.0, "empty": True, "fixed": is_fixed,
         }
 
     if not tel_text and not fax_text:
@@ -1714,7 +1798,7 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
 
     add({"command": "text.setText", "params": {"id": tel_id, "text": tel_text}}, "tf_text_tel")
     add({"command": "text.setText", "params": {"id": fax_id, "text": fax_text}}, "tf_text_fax")
-    for s in TEL_FAX_LADDER:
+    for s in ladder:
         lead = leading_14(s)
         add({"command": "text.setStyle", "params": {"id": tel_id, "size": s, "leading": lead}},
             "tf_style_tel:%s" % s)
@@ -1739,7 +1823,7 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
     candidates = []
     chosen = None
     chosen_metrics = None
-    for s in TEL_FAX_LADDER:
+    for s in ladder:
         wt = tel_widths[s] if tel_text else 0.0
         wf = fax_widths[s] if fax_text else 0.0
         gap = TEL_FAX_GAP_FACTOR * s if (tel_text and fax_text) else 0.0
@@ -1759,6 +1843,12 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
     if chosen is None:
         details = ["tel/fax 候選：" + json.dumps(candidates, ensure_ascii=False),
                    "tel_text=%r fax_text=%r" % (tel_text, fax_text)]
+        if is_fixed:
+            raise GenerationError(
+                "%s：tel／fax 合併行於 %spt（細一級固定）仍超寬（上限 %spt）"
+                % (card_id, ladder[-1], TEL_FAX_MAX_WIDTH),
+                details,
+            )
         raise GenerationError(
             "%s：tel／fax 合併行於 5.5pt 仍超寬（上限 %spt）"
             % (card_id, TEL_FAX_MAX_WIDTH),
@@ -1783,16 +1873,18 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
                 "base_pt": base, "selected_pt": base, "shrunk": False,
                 "mode": "point", "limit_pt": TEL_FAX_MAX_WIDTH,
                 "measured_width_pt": 0.0, "empty": True, "candidates": candidates,
+                "fixed": is_fixed,
             }
         return {
             "base_pt": base,
             "selected_pt": chosen,
-            "shrunk": chosen != base,
+            "shrunk": chosen != base and not is_fixed,
             "mode": "point",
             "limit_pt": TEL_FAX_MAX_WIDTH,
             "measured_width_pt": (
                 r3(chosen_metrics["wt"]) if key == "tel" else r3(chosen_metrics["wf"])
             ),
+            "fixed": is_fixed,
             "candidates": candidates,
         }
 
@@ -1815,7 +1907,7 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT):
     }
 
 
-def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=None):
+def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=None, text_size_mode="auto"):
     """§5.5：office_en／address_en 面積文字，最多 2 行；高度 = 2×leading。"""
     ids = master_ctx["ids"]
     if area_tops is None:
@@ -1832,9 +1924,10 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
 
     for fid, key, width, sizes in AREA_RULES:
         val = values[key]
+        cand_sizes = probe_sizes(key, sizes, text_size_mode)
         add({"command": "text.setText", "params": {"id": ids[fid], "text": val}},
             "area_text0:%s" % fid)
-        for s in sizes:
+        for s in cand_sizes:
             lead = leading_14(s)
             h = round(AREA_MAX_LINES * lead, 2)
             add({"command": "text.setStyle", "params": {
@@ -1860,10 +1953,12 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
     details = []
     for fid, key, width, sizes in AREA_RULES:
         base = sizes[0]
+        fixed = probe_sizes(key, sizes, text_size_mode)
+        is_fixed = text_size_mode == "compact"
         val = values[key]
         cand = []
         chosen = None
-        for s in sizes:
+        for s in fixed:
             lead = leading_14(s)
             h = round(AREA_MAX_LINES * lead, 2)
             ov = area_ov.get((fid, s))
@@ -1878,20 +1973,29 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
             if fits and chosen is None:
                 chosen = s
         if chosen is None:
-            errors.append(
-                "%s：%s 在 %spt 仍 overflow（面積 %.2f×%.2fpt，最多 2 行），內容：%r"
-                % (card_id, key, sizes[-1], width,
-                   round(AREA_MAX_LINES * leading_14(sizes[-1]), 2), val)
-            )
+            if is_fixed:
+                errors.append(
+                    "%s：%s 於 %spt（細一級固定）仍 overflow（面積 %.2f×%.2fpt，最多 2 行），內容：%r"
+                    % (card_id, key, fixed[-1], width,
+                       round(AREA_MAX_LINES * leading_14(fixed[-1]), 2), val)
+                )
+            else:
+                errors.append(
+                    "%s：%s 在 %spt 仍 overflow（面積 %.2f×%.2fpt，最多 2 行），內容：%r"
+                    % (card_id, key, sizes[-1], width,
+                       round(AREA_MAX_LINES * leading_14(sizes[-1]), 2), val)
+                )
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
-            chosen = sizes[-1]
+            chosen = fixed[-1]
         lead = leading_14(chosen)
         h = round(AREA_MAX_LINES * lead, 2)
         selected_sizes[key] = chosen
         field_shrink[key] = {
-            "base_pt": base, "selected_pt": chosen, "shrunk": chosen != base,
+            "base_pt": base, "selected_pt": chosen,
+            "shrunk": (chosen != base) and not is_fixed,
             "mode": "area", "limit_pt": width, "max_lines": AREA_MAX_LINES,
             "area_width_pt": width, "area_height_pt": h,
+            "fixed": is_fixed,
             "overflow_at_sizes_pt": [c["size_pt"] for c in cand if c["overflow"]],
             "candidates": cand,
         }
@@ -2060,7 +2164,7 @@ def roles_run_commands(rid, text, size):
     return cmds
 
 
-def probe_card(cli, master_ctx, row, values, meta):
+def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
     card_id = clean(row.get("card_id"))
     _rb = [ln for ln in (values.get("roles_zh") or "").split("\n") if ln.strip()]
     role_count = len(_rb) if _rb else int(clean(row.get("role_count")) or 0)
@@ -2074,7 +2178,7 @@ def probe_card(cli, master_ctx, row, values, meta):
             "zh_size_pt": name["zh_size_pt"], "en_size_pt": name["en_size_pt"],
         })
 
-    quals = probe_qualifications(cli, master_ctx, values, card_id)
+    quals = probe_qualifications(cli, master_ctx, values, card_id, text_size_mode)
     quals["baseline_pt"] = name["qualifications_baseline_pt"]
     if quals["fallback"]:
         exceptions.append({
@@ -2085,9 +2189,9 @@ def probe_card(cli, master_ctx, row, values, meta):
 
     roles = probe_roles(cli, master_ctx, values, role_count, card_id)
 
-    point = probe_point_fields(cli, master_ctx, values, card_id)
-    tel_fax = probe_tel_fax(cli, master_ctx, values, meta, card_id)
-    areas = probe_areas(cli, master_ctx, values, card_id)
+    point = probe_point_fields(cli, master_ctx, values, card_id, text_size_mode)
+    tel_fax = probe_tel_fax(cli, master_ctx, values, meta, card_id, text_size_mode=text_size_mode)
+    areas = probe_areas(cli, master_ctx, values, card_id, text_size_mode=text_size_mode)
 
     selected_sizes = {}
     selected_sizes["name_zh"] = name["zh_size_pt"]
@@ -2107,6 +2211,7 @@ def probe_card(cli, master_ctx, row, values, meta):
         "layout": name["layout"],
         "gap_pt": name["gap_pt"],
         "combined_width_pt": name["combined_width_pt"],
+        "fixed": False,
         "candidates": name["candidates"],
     }
     field_shrink["name_en"] = {
@@ -2117,14 +2222,16 @@ def probe_card(cli, master_ctx, row, values, meta):
         "layout": name["layout"],
         "gap_pt": name["gap_pt"],
         "combined_width_pt": name["combined_width_pt"],
+        "fixed": False,
         "candidates": name["candidates"],
     }
     field_shrink["qualifications"] = {
         "base_pt": 6.0, "selected_pt": quals["size_pt"],
-        "shrunk": quals["size_pt"] != 6.0, "mode": "point",
+        "shrunk": (quals["size_pt"] != 6.0) and text_size_mode != "compact", "mode": "point",
         "limit_pt": QUALIFICATIONS_MAX_WIDTH,
         "measured_width_pt": quals["width_pt"],
         "runs_mode": quals["mode"], "fallback": quals["fallback"],
+        "fixed": text_size_mode == "compact",
         "candidates": quals["candidates"],
     }
     cands = roles["candidates"]
@@ -2136,6 +2243,7 @@ def probe_card(cli, master_ctx, row, values, meta):
         "limit_pt": frame["width_pt"],
         "area_width_pt": frame["width_pt"],
         "area_height_pt": roles["area_height_pt"],
+        "fixed": False,
         "overflow_at_sizes_pt": [
             c["size_pt"] for c in cands if c.get("roles_zh_overflow")
         ],
@@ -2170,6 +2278,8 @@ def probe_card(cli, master_ctx, row, values, meta):
         "layout": layout,
         "values": values,
         "meta": meta,
+        "text_size_mode": text_size_mode,
+        "limiting_fields": limiting_from_shrink(field_shrink, text_size_mode),
     }
 
 
@@ -2857,11 +2967,12 @@ def probe_committee_name(cli, master_ctx, values, card_id):
     }
 
 
-def _probe_committee_quals_mode(cli, master_ctx, card_id, value, mode):
+def _probe_committee_quals_mode(cli, master_ctx, card_id, value, mode, text_size_mode="auto"):
     qid = master_ctx["ids"]["FIELD_qualifications"]
+    ladder = probe_sizes("qualifications", COMMITTEE_QUALIFICATIONS_LADDER, text_size_mode)
     cmds = [{"command": "text.setText", "params": {"id": qid, "text": value}}]
     labels = ["quals_text"]
-    for s in COMMITTEE_QUALIFICATIONS_LADDER:
+    for s in ladder:
         cmds.append({"command": "text.setStyle", "params": {
             "id": qid, "size": s, "leading": leading_14(s),
         }})
@@ -2882,7 +2993,7 @@ def _probe_committee_quals_mode(cli, master_ctx, card_id, value, mode):
             widths[s] = ws[str(qid)]
     candidates = []
     chosen = None
-    for s in COMMITTEE_QUALIFICATIONS_LADDER:
+    for s in ladder:
         if s not in widths:
             raise GenerationError("%s：qualifications 量度缺少 %spt" % (card_id, s))
         fits = widths[s] <= COMMITTEE_QUALIFICATIONS_MAX_WIDTH + 1e-6
@@ -2895,7 +3006,7 @@ def _probe_committee_quals_mode(cli, master_ctx, card_id, value, mode):
     return candidates, widths, chosen
 
 
-def probe_committee_qualifications(cli, master_ctx, values, card_id, name_layout):
+def probe_committee_qualifications(cli, master_ctx, values, card_id, name_layout, text_size_mode="auto"):
     value = values["qualifications"]
     baseline = (
         COMMITTEE_QUALIFICATIONS_BASELINE_NAME_TWO_LINE
@@ -2910,16 +3021,23 @@ def probe_committee_qualifications(cli, master_ctx, values, card_id, name_layout
         }
     mode = "mixed"
     try:
-        candidates, widths, chosen = _probe_committee_quals_mode(cli, master_ctx, card_id, value, "mixed")
+        candidates, widths, chosen = _probe_committee_quals_mode(
+            cli, master_ctx, card_id, value, "mixed", text_size_mode)
     except GenerationError as e:
         msg = "%s %s" % (getattr(e, "message", ""), " ".join(str(x) for x in getattr(e, "details", [])))
         if "setRangeStyle" not in msg and "range" not in msg.lower():
             raise
         mode = "single_font_fallback"
         candidates, widths, chosen = _probe_committee_quals_mode(
-            cli, master_ctx, card_id, value, "single_font_fallback"
+            cli, master_ctx, card_id, value, "single_font_fallback", text_size_mode
         )
     if chosen is None:
+        if text_size_mode == "compact":
+            raise GenerationError(
+                "%s：qualifications 於 %spt（細一級固定）仍超寬（上限 %spt）"
+                % (card_id, COMPACT_SIZES["qualifications"], COMMITTEE_QUALIFICATIONS_MAX_WIDTH),
+                ["qualifications 候選：" + json.dumps(candidates, ensure_ascii=False), "值：%r" % value],
+            )
         raise GenerationError(
             "%s：qualifications 於 5.0pt 仍超寬（上限 %spt）" % (card_id, COMMITTEE_QUALIFICATIONS_MAX_WIDTH),
             ["qualifications 候選：" + json.dumps(candidates, ensure_ascii=False), "值：%r" % value],
@@ -2942,7 +3060,7 @@ def probe_committee_qualifications(cli, master_ctx, values, card_id, name_layout
     }
 
 
-def probe_committee_points(cli, master_ctx, values, card_id):
+def probe_committee_points(cli, master_ctx, values, card_id, text_size_mode="auto"):
     ids = master_ctx["ids"]
     cmds = []
     labels = []
@@ -2955,8 +3073,9 @@ def probe_committee_points(cli, master_ctx, values, card_id):
         val = values[key]
         if not val:
             continue
+        cand_sizes = probe_sizes(key, sizes, text_size_mode)
         add({"command": "text.setText", "params": {"id": ids[fid], "text": val}}, "cpoint_text:%s" % fid)
-        for s in sizes:
+        for s in cand_sizes:
             add({"command": "text.setStyle", "params": {
                 "id": ids[fid], "size": s, "leading": leading_14(s),
             }}, "cpoint_style:%s:%s" % (fid, s))
@@ -2977,17 +3096,20 @@ def probe_committee_points(cli, master_ctx, values, card_id):
     details = []
     for fid, key, _layer, limit, sizes in COMMITTEE_POINT_RULES:
         base = sizes[0]
+        fixed = probe_sizes(key, sizes, text_size_mode)
+        is_fixed = text_size_mode == "compact"
         val = values[key]
         if not val:
             selected_sizes[key] = base
             field_shrink[key] = {
                 "base_pt": base, "selected_pt": base, "shrunk": False,
                 "mode": "point", "limit_pt": limit, "measured_width_pt": 0.0, "empty": True,
+                "fixed": is_fixed,
             }
             continue
         cand = []
         chosen = None
-        for s in sizes:
+        for s in fixed:
             w = widths.get((fid, s))
             if w is None:
                 raise GenerationError("%s：量度唔到 %s 於 %spt 的寬度" % (card_id, key, s))
@@ -2996,16 +3118,24 @@ def probe_committee_points(cli, master_ctx, values, card_id):
             if fits and chosen is None:
                 chosen = s
         if chosen is None:
-            errors.append(
-                "%s：%s 在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
-                % (card_id, key, sizes[-1], widths[(fid, sizes[-1])], limit, val)
-            )
+            if is_fixed:
+                errors.append(
+                    "%s：%s 於 %spt（細一級固定）仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
+                    % (card_id, key, fixed[-1], widths[(fid, fixed[-1])], limit, val)
+                )
+            else:
+                errors.append(
+                    "%s：%s 在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
+                    % (card_id, key, sizes[-1], widths[(fid, sizes[-1])], limit, val)
+                )
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
-            chosen = sizes[-1]
+            chosen = fixed[-1]
         selected_sizes[key] = chosen
         field_shrink[key] = {
-            "base_pt": base, "selected_pt": chosen, "shrunk": chosen != base,
+            "base_pt": base, "selected_pt": chosen,
+            "shrunk": (chosen != base) and not is_fixed,
             "mode": "point", "limit_pt": limit, "measured_width_pt": r3(widths[(fid, chosen)]),
+            "fixed": is_fixed,
             "candidates": cand,
         }
     if errors:
@@ -3135,7 +3265,7 @@ def probe_committee_roles(cli, master_ctx, values, meta, role_count, first_basel
     }
 
 
-def probe_committee_card(cli, master_ctx, row, values, meta):
+def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
     card_id = clean(row.get("card_id"))
     _rb = [ln for ln in (values.get("roles_zh") or "").split("\n") if ln.strip()]
     role_count = len(_rb) if _rb else int(clean(row.get("role_count")) or 0)
@@ -3148,7 +3278,7 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
             "zh_size_pt": name["zh_size_pt"], "title_size_pt": name["title_size_pt"],
             "en_size_pt": name["en_size_pt"],
         })
-    quals = probe_committee_qualifications(cli, master_ctx, values, card_id, name["layout"])
+    quals = probe_committee_qualifications(cli, master_ctx, values, card_id, name["layout"], text_size_mode)
     if quals["fallback"]:
         exceptions.append({
             "type": "qualifications_single_font_fallback",
@@ -3171,12 +3301,13 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
             "detail": "職銜字級由 5.5pt 縮至 %spt（5.5→5.0→4.5）" % roles["size_pt"],
             "size_pt": roles["size_pt"],
         })
-    points = probe_committee_points(cli, master_ctx, values, card_id)
-    tel_fax = probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT)
+    points = probe_committee_points(cli, master_ctx, values, card_id, text_size_mode)
+    tel_fax = probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT, text_size_mode=text_size_mode)
     areas = probe_areas(
         cli, master_ctx, values, card_id, left=CONTENT_LEFT,
         area_tops={"FIELD_office_en": COMMITTEE_OFFICE_EN_TOP,
                    "FIELD_address_en": COMMITTEE_ADDRESS_EN_TOP},
+        text_size_mode=text_size_mode,
     )
     selected_sizes = {
         "name_zh": name["zh_size_pt"],
@@ -3196,6 +3327,7 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
             "layout": name["layout"], "gap_pt": name["gap_pt"],
             "combined_width_pt": name["combined_width_pt"], "candidates": name["candidates"],
             "title_size_pt": name["title_size_pt"], "title_width_pt": name["title_width_pt"],
+            "fixed": False,
         },
         "name_en": {
             "base_pt": 10.0, "selected_pt": name["en_size_pt"],
@@ -3203,12 +3335,14 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
             "limit_pt": COMMITTEE_CONTENT_WIDTH, "measured_width_pt": name["en_width_pt"],
             "layout": name["layout"], "gap_pt": name["gap_pt"],
             "combined_width_pt": name["combined_width_pt"], "candidates": name["candidates"],
+            "fixed": False,
         },
         "qualifications": {
             "base_pt": 6.0, "selected_pt": quals["size_pt"],
-            "shrunk": quals["size_pt"] != 6.0, "mode": "point",
+            "shrunk": (quals["size_pt"] != 6.0) and text_size_mode != "compact", "mode": "point",
             "limit_pt": COMMITTEE_QUALIFICATIONS_MAX_WIDTH, "measured_width_pt": quals["width_pt"],
             "runs_mode": quals["mode"], "fallback": quals["fallback"],
+            "fixed": text_size_mode == "compact",
             "candidates": quals["candidates"],
         },
     }
@@ -3222,6 +3356,7 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
         "area_width_pt": frame["width_pt"],
         "area_height_pt": roles["area_height_pt"],
         "leading_pt": roles["leading_pt"],
+        "fixed": False,
         "overflow_at_sizes_pt": [
             c["size_pt"] for c in cands if c.get("roles_zh_overflow")
         ],
@@ -3270,6 +3405,8 @@ def probe_committee_card(cli, master_ctx, row, values, meta):
         "layout": layout,
         "values": values,
         "meta": meta,
+        "text_size_mode": text_size_mode,
+        "limiting_fields": limiting_from_shrink(field_shrink, text_size_mode),
     }
 
 
@@ -3792,9 +3929,14 @@ def card_manifest_base(row, selection, source_path):
     roles = selection["roles"]
     is_committee = selection.get("card_type") == "committee"
     shrunk_fields = [k for k in FIELD_KEYS if field_shrink.get(k, {}).get("shrunk")]
+    text_size_mode = selection.get("text_size_mode") or TEXT_SIZE_MODE_DEFAULT
+    fixed_fields = [k for k in FIELD_KEYS if field_shrink.get(k, {}).get("fixed")]
     return {
         "card_id": card_id,
         "card_type": "committee" if is_committee else "staff",
+        "text_size_mode": text_size_mode,
+        "fixed_fields": fixed_fields,
+        "limiting_fields": selection.get("limiting_fields") or [],
         "name_zh": clean(row.get("name_zh")),
         "name_title_zh": selection["meta"].get("name_title_zh", ""),
         "name_title_source": selection["meta"].get("name_title_source", "none"),
@@ -4033,6 +4175,8 @@ def parse_args(argv):
     ap.add_argument("--naming", choices=["card_id", "committee"], default="card_id",
                     help="檔名：card_id（<card_id>.pdf）或 committee（Committee/<year>/<safe-name> - <year>.pdf）")
     ap.add_argument("--png-width", type=int, default=PNG_DEFAULT_WIDTH, help="PNG 預覽寬度（px，預設 2400）")
+    ap.add_argument("--text-size-mode", choices=list(TEXT_SIZE_MODES), default=TEXT_SIZE_MODE_DEFAULT,
+                    help="文字大小模式：auto＝標準（自動縮字，預設）；compact＝細一級（固定，8 個內文欄）")
     return ap.parse_args(argv)
 
 
@@ -4141,9 +4285,11 @@ def main(argv=None):
                 card_entry = None
                 try:
                     if ctype == "committee":
-                        selection = probe_committee_card(cli, ctx, row, values, meta)
+                        selection = probe_committee_card(
+                            cli, ctx, row, values, meta, text_size_mode=args.text_size_mode)
                     else:
-                        selection = probe_card(cli, ctx, row, values, meta)
+                        selection = probe_card(
+                            cli, ctx, row, values, meta, text_size_mode=args.text_size_mode)
                     base = card_manifest_base(row, selection, input_path)
                     roles_pt = str(selection["roles"]["size_pt"])
                     roles_dist[roles_pt] = roles_dist.get(roles_pt, 0) + 1
@@ -4151,6 +4297,9 @@ def main(argv=None):
                         entry = {
                             "card_id": cid,
                             "card_type": ctype,
+                            "text_size_mode": base["text_size_mode"],
+                            "fixed_fields": base["fixed_fields"],
+                            "limiting_fields": base["limiting_fields"],
                             "name_title_zh": base.get("name_title_zh", ""),
                             "name_title_source": base.get("name_title_source", "none"),
                             **({k: base.get(k) for k in ("name_zh_core", "name_title_size_pt")}
@@ -4196,6 +4345,9 @@ def main(argv=None):
                         entry = {
                             "card_id": cid,
                             "card_type": ctype,
+                            "text_size_mode": base["text_size_mode"],
+                            "fixed_fields": base["fixed_fields"],
+                            "limiting_fields": base["limiting_fields"],
                             "name_title_zh": base.get("name_title_zh", ""),
                             "name_title_source": base.get("name_title_source", "none"),
                             **({k: base.get(k) for k in ("name_zh_core", "name_title_size_pt")}
@@ -4243,6 +4395,9 @@ def main(argv=None):
                     cards.append({
                         "card_id": cid,
                         "card_type": ctype,
+                        "text_size_mode": args.text_size_mode,
+                        "fixed_fields": [],
+                        "limiting_fields": [],
                         "name_zh": clean(row.get("name_zh")),
                         "name_en": clean(row.get("name_en")),
                         "source_csv": {"path": input_path, "row": row.get("__csv_row__"),
@@ -4266,6 +4421,11 @@ def main(argv=None):
                 "total": len(cards),
                 "ok": sum(1 for c in cards if c.get("status") == "ok"),
                 "errors": error_count,
+                "text_size_mode": args.text_size_mode,
+                "limiting_fields": [
+                    dict(lf, card_id=c.get("card_id"))
+                    for c in cards for lf in (c.get("limiting_fields") or [])
+                ],
                 "roles_size_distribution": dict(sorted(roles_dist.items(), key=lambda kv: -float(kv[0]))),
             }
             manifest = {
@@ -4303,7 +4463,9 @@ def main(argv=None):
                     "naming": args.naming,
                     "png_width": args.png_width,
                     "dry_run": bool(args.dry_run),
+                    "text_size_mode": args.text_size_mode,
                 },
+                "text_size_mode": args.text_size_mode,
                 "summary": summary,
                 "cards": cards,
             }

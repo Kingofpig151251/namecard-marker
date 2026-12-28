@@ -139,6 +139,10 @@
   .tpl-opt input:checked + .tpl-txt{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(28,25,23,.10)}
   .tpl-opt input:focus-visible + .tpl-txt{outline:2px solid var(--accent);outline-offset:2px}
   .tpl-opt input:disabled + .tpl-txt{opacity:.55;cursor:default}
+  /* text size control */
+  .size-switch{width:100%}
+  .size-switch .tpl-opt{flex:1}
+  .size-switch .tpl-txt{flex:1}
   input[type=text],textarea{
     width:100%;border:1px solid var(--line-strong);border-radius:var(--radius-md);background:#fff;
     padding:8px 10px;font:inherit;font-size:13px;line-height:1.45;color:var(--ink);
@@ -273,6 +277,14 @@
       </div>
     </div>
     <form class="form-body" id="cardForm" autocomplete="off" novalidate>
+      <div class="form-section">
+        <h3>文字大小</h3>
+        <div class="template-switch size-switch" role="radiogroup" aria-label="文字大小（標準或細一級）">
+          <label class="tpl-opt"><input type="radio" name="text_size_mode" id="tsAuto" value="auto" checked><span class="tpl-txt">標準（自動配合）</span></label>
+          <label class="tpl-opt"><input type="radio" name="text_size_mode" id="tsCompact" value="compact"><span class="tpl-txt">細一級（固定）</span></label>
+        </div>
+        <div class="hint-note">揀「標準」會按內容長度自動調整大小；揀「細一級」會固定用細一級字體，放唔落會提你縮短內容或改回「標準」。</div>
+      </div>
       <div class="form-section">
         <h3>姓名</h3>
         <div class="grid-2">
@@ -426,6 +438,15 @@
   var EMPTY_INCOMPLETE = "資料未填妥或有誤，請先修正上方提示";
   var EMPTY_ERROR = "未能顯示預覽：請先修正上方標示的問題";
   var CARD_TYPE = "staff";
+  var TEXT_SIZE_MODE = "auto";
+  var NEWLINE_MSG = "呢一欄只可以填一行，請將內容合併成一行。";
+  var FIELD_LABELS = {
+    name_zh:"中文姓名", name_en:"英文姓名", name_title_zh:"稱謂", qualifications:"學歷／資格", roles_zh:"職銜",
+    office_zh:"辦事處（中文）", office_en:"辦事處（英文）", address_zh:"地址（中文）", address_en:"地址（英文）",
+    tel:"電話", fax:"傳真", mobile:"手提電話", email:"電郵", website:"網站"
+  };
+  var limitFields = [];
+  var limitBlocking = false;
   var TEMPLATE_LABELS = { staff: "員工版", committee: "委員版" };
   var EXPORT_BLOCKED_NOTE = "未能下載：請先填妥所有必填欄位，然後再試。";
 
@@ -454,8 +475,10 @@
   function payload(){
     var v = collect();
     v.card_type = CARD_TYPE;
+    v.text_size_mode = TEXT_SIZE_MODE;
     return v;
   }
+  function hasNewline(s){ return /[\r\n]/.test(String(s || "")); }
   function hasPreviewContent(v){
     return ["name_zh","name_en","qualifications","roles_zh","email","mobile"].some(function(k){ return !!v[k]; });
   }
@@ -537,6 +560,10 @@
   }
   function validateClient(v){
     var errs = [];
+    SHARED_FIELDS.forEach(function(f){
+      var el = $(f);
+      if (el && hasNewline(el.value)) errs.push({field:f, msg:NEWLINE_MSG, live:true});
+    });
     Object.keys(REQUIRED).forEach(function(f){
       if (!v[f]) errs.push({field:f, msg:REQUIRED[f] + "為必填，請填寫。", live:false});
     });
@@ -570,6 +597,13 @@
     $("empty").style.display = "block";
     setEmpty(EMPTY_DEFAULT);
     $("chips").innerHTML = "";
+    if (!exporting){
+      var p = $("exportBtn"), v = $("vcBtn");
+      if (p) p.disabled = false;
+      if (v) v.disabled = false;
+    }
+    limitFields = []; limitBlocking = false; lastLimitFocusKey = "";
+    updateLimitNoteOnly();
     $("stage").scrollLeft = 0; $("stage").scrollTop = 0;
     markStale(false);
     syncMessages();
@@ -578,13 +612,25 @@
   function renderChips(summary){
     var box = $("chips");
     box.innerHTML = "";
+    limitFields = [];
+    limitBlocking = false;
     if (summary){
       function add(text){
         var s = document.createElement("span");
         s.className = "chip"; s.textContent = text; box.appendChild(s);
       }
       if (summary.name_layout === "two_line_fallback") add("英文姓名已移到第二行");
+      if (summary.text_size_mode === "compact") add("文字大小：細一級（固定）");
       if (summary.fields_shrunk && summary.fields_shrunk.length) add("字體已縮小：" + summary.fields_shrunk.join("、"));
+      (summary.limiting_fields || []).forEach(function(lf){
+        var key = (lf && (lf.field || lf.field_id)) || "";
+        if (!key) return;
+        if (limitFields.indexOf(key) < 0) limitFields.push(key);
+        var sev = String((lf && lf.severity) || "").toLowerCase();
+        if (sev !== "warn" && sev !== "warning") limitBlocking = true;
+        var label = FIELD_LABELS[key] || key;
+        add(label + "內容太長，未能放入名卡；請縮短內容" + (TEXT_SIZE_MODE === "compact" ? "或改回「標準」" : "") + "。");
+      });
       (summary.exceptions || []).forEach(function(ex){
         if (ex.type === "name_two_line_fallback") return;
         if (ex.type === "qualifications_single_font_fallback") add("學歷／資格已改用統一字體");
@@ -593,6 +639,54 @@
       });
     }
     syncMessages();
+    updateLimitUI();
+  }
+  var lastLimitFocusKey = "";
+  function updateLimitUI(){
+    var p = $("exportBtn"), v = $("vcBtn");
+    var lbl = limitFields.join("|");
+    if (!limitBlocking){
+      lastLimitFocusKey = "";
+      if (p && !exporting) p.disabled = false;
+      if (v && !exporting) v.disabled = false;
+      updateLimitNoteOnly();
+      return;
+    }
+    if (p && !exporting) p.disabled = true;
+    if (v && !exporting) v.disabled = true;
+    showExportNote(true, "未能下載：有欄位內容太長，未能放入名卡。請按上方提示縮短內容或改回「標準」。");
+    if (lbl !== lastLimitFocusKey){
+      lastLimitFocusKey = lbl;
+      var first = $(limitFields[0]);
+      if (first && document.activeElement !== first){
+        try { first.focus(); } catch(e){}
+      }
+    }
+  }
+  function updateLimitNoteOnly(){
+    if (!limitBlocking && $("exportNote") && $("exportNote").style.display !== "none"){
+      var t = $("exportNote").textContent || "";
+      if (/內容太長/.test(t)) showExportNote(false);
+    }
+  }
+  function updateTextSizeUI(){
+    var a = $("tsAuto"), c = $("tsCompact");
+    if (a) a.checked = TEXT_SIZE_MODE === "auto";
+    if (c) c.checked = TEXT_SIZE_MODE === "compact";
+  }
+  function setTextSizeMode(mode){
+    if (mode !== "auto" && mode !== "compact") mode = "auto";
+    if (mode === TEXT_SIZE_MODE) return;
+    TEXT_SIZE_MODE = mode;
+    updateTextSizeUI();
+    limitFields = []; limitBlocking = false; lastLimitFocusKey = "";
+    showErrors([]);
+    showExportNote(false);
+    var p = $("exportBtn"), v = $("vcBtn");
+    if (p && !exporting) p.disabled = false;
+    if (v && !exporting) v.disabled = false;
+    announce(mode === "compact" ? "文字大小：細一級（固定）" : "文字大小：標準（自動配合）");
+    schedulePreview(0);
   }
   function baseFitWidth(){
     var st = $("stage");
@@ -811,6 +905,8 @@
     markLiveInvalid(liveErrs);
     showExportNote(false);
     if (liveErrs.length){
+      limitFields = []; limitBlocking = false; lastLimitFocusKey = "";
+      updateLimitUI();
       if (hasPreview) markStale(true);
       else setEmpty(EMPTY_INCOMPLETE);
       return;
@@ -838,6 +934,8 @@
         if (!r.ok || !r.data.ok){
           $("overlay").classList.remove("show");
           $("stage").setAttribute("aria-busy", "false");
+          limitFields = []; limitBlocking = false; lastLimitFocusKey = "";
+          updateLimitUI();
           var errList = (r.data && r.data.errors) || ["未能顯示預覽，請稍後再試。"];
           var norm = normalizeErrors(errList);
           var onlyRequired = norm.length > 0 && norm.every(function(m){ return /為必填/.test(m); });
@@ -905,6 +1003,13 @@
   }
   function exportFile(kind){
     if (exporting) return;
+    if (limitBlocking){
+      showExportNote(true, "未能下載：有欄位內容太長，未能放入名卡。請按上方提示縮短內容或改回「標準」。");
+      announce("未能下載：請先修正內容太長的欄位。");
+      var lf = $(limitFields[0]);
+      if (lf) { try { lf.focus(); } catch(e){} }
+      return;
+    }
     var v = collect();
     var errs = validateClient(v);
     if (errs.length){
@@ -984,6 +1089,8 @@
   function resetForm(){
     SHARED_FIELDS.forEach(function(f){ var el = $(f); if (el){ el.value = ""; el.classList.remove("invalid"); } });
     ["roles_zh"].forEach(function(id){ var el = $(id); if (el){ el.value = ""; el.classList.remove("invalid"); } });
+    TEXT_SIZE_MODE = "auto";
+    updateTextSizeUI();
     clearAllInvalid();
     updateCounts();
     showErrors([]);
@@ -1047,6 +1154,25 @@
       var el = $(id); if (!el) return;
       el.addEventListener("change", function(){ if (el.checked) setCardType(el.value); });
     });
+    ["tsAuto", "tsCompact"].forEach(function(id){
+      var el = $(id); if (!el) return;
+      el.addEventListener("change", function(){ if (el.checked) setTextSizeMode(el.value); });
+    });
+    SHARED_FIELDS.forEach(function(f){
+      var el = $(f); if (!el) return;
+      el.addEventListener("paste", function(ev){
+        var cd = ev.clipboardData || window.clipboardData;
+        var text = cd ? (cd.getData("text/plain") || cd.getData("text") || "") : "";
+        if (hasNewline(text) || hasNewline(el.value)){
+          ev.preventDefault();
+          el.classList.add("invalid");
+          showErrors([{field:f, msg:NEWLINE_MSG}]);
+          showExportNote(true, NEWLINE_MSG);
+          try { el.focus(); } catch(e){}
+          announce(NEWLINE_MSG);
+        }
+      });
+    });
     initTips();
     $("resetBtn").addEventListener("click", resetForm);
     $("sampleBtn").addEventListener("click", fillSample);
@@ -1085,6 +1211,7 @@
     $("stage").addEventListener("pointerleave", endDrag);
     window.addEventListener("resize", function(){ if (hasPreview) applyZoom(); });
     updateZoomUI();
+    updateTextSizeUI();
     autoSize();
     updateCounts();
     fetch("/api/defaults").then(function(r){ return r.json(); }).then(function(d){

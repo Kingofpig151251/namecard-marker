@@ -52,6 +52,13 @@ CSV_COLUMNS = [
     "qr_url", "notes",
 ]
 
+# Round 25：只有「職銜」可以每行一項；以下欄位一律單行，收到換行即擋。
+SINGLE_LINE_FIELDS = (
+    "name_zh", "name_en", "qualifications",
+    "office_zh", "office_en", "address_zh", "address_en",
+    "tel", "fax", "mobile", "email",
+)
+
 DEFAULTS = {
     "office_zh": "總辦事處",
     "office_en": "Head Office",
@@ -127,7 +134,15 @@ def build_row(fields, preview_lenient=False):
     card_type = clean(raw_card_type) or "staff"
     if card_type not in ("staff", "committee"):
         raise ValidationError(["名卡版本只可選擇「員工版」或「委員版」。"])
-    out = {"name_title_zh": name_title_zh}
+    raw_size_mode = fields.get("text_size_mode", "auto")
+    if raw_size_mode is None:
+        raw_size_mode = "auto"
+    if not isinstance(raw_size_mode, str):
+        raise ValidationError(["文字大小選項不正確，請重新選擇。"])
+    text_size_mode = clean(raw_size_mode) or "auto"
+    if text_size_mode not in ("auto", "compact"):
+        raise ValidationError(["文字大小選項不正確，請重新選擇。"])
+    out = {"name_title_zh": name_title_zh, "text_size_mode": text_size_mode}
     for k in ("name_zh", "name_en", "qualifications", "office_zh", "office_en", "address_zh", "address_en", "email"):
         out[k] = clean(fields.get(k))
     for k in ("tel", "fax", "mobile"):
@@ -173,6 +188,12 @@ def build_row(fields, preview_lenient=False):
             errors.append("職銜為必填，請填寫。")
     elif len(lines) > 3:
         errors.append("職銜最多 3 行，請減少行數。")
+    # Round 25：只有「職銜」可手動換行；其餘單行欄一收到換行即擋（友善文案）。
+    for k in SINGLE_LINE_FIELDS:
+        if k in fields and isinstance(fields[k], str) and ("\n" in fields[k] or "\r" in fields[k]):
+            msg = f"{FIELD_LABELS[k]}：呢一欄只可以填一行，請將內容合併成一行。"
+            if msg not in errors:
+                errors.append(msg)
     if errors:
         raise ValidationError(errors)
 
@@ -305,6 +326,26 @@ def _friendly_error_messages(text):
     return msgs
 
 
+def _compact_error_messages(text):
+    """Round 25：揀「細一級（固定）」後內容仍太長嘅專屬文案。"""
+    if "細一級固定" not in str(text or ""):
+        return []
+    out = []
+    overflow_words = ("超寬", "overflow", "超出", "太長", "唔 fit", "不 fit")
+    t = str(text or "")
+    if "qualifications" in t or "學歷" in t:
+        out.append("已選「細一級」，但學歷／資格內容太長，未能放入名卡；請縮短內容或改回「標準」。")
+    if re.search(r"tel\s*[／/]\s*fax", t, re.I):
+        out.append("已選「細一級」，但電話／傳真內容太長，未能放入同一行；請縮短內容或改回「標準」。")
+    for field in ("office_zh", "office_en", "address_zh", "address_en"):
+        if re.search(r"\b" + field + r"\b", t, re.I) and any(k in t for k in overflow_words):
+            out.append(f"已選「細一級」，但{FIELD_LABELS[field]}內容太長，未能放入名卡；請縮短內容或改回「標準」。")
+    for field in ("mobile", "email"):
+        if re.search(r"\b" + field + r"\b", t, re.I) and any(k in t for k in overflow_words):
+            out.append(f"已選「細一級」，但{FIELD_LABELS[field]}內容太長，未能放入名卡；請縮短內容或改回「標準」。")
+    return out
+
+
 def extract_error_messages(text):
     """Turn generator stderr into deduplicated, user-friendly error messages."""
     raw = str(text or "").replace("\x1b", "")
@@ -329,6 +370,14 @@ def extract_error_messages(text):
 
     messages = []
     for t in raws:
+        compat = _compact_error_messages(t)
+        if compat:
+            for m in compat:
+                if _FORBIDDEN_ERROR_RE.search(m):
+                    m = GENERIC_GEN_ERROR
+                if m not in messages:
+                    messages.append(m)
+            continue
         for m in _friendly_error_messages(t):
             if _FORBIDDEN_ERROR_RE.search(m):
                 m = GENERIC_GEN_ERROR
@@ -360,12 +409,28 @@ def summarize_card(card):
     shrunk = []
     for f in (card.get("fields_shrunk") or []):
         shrunk.append(FIELD_LABELS.get(f, f))
+    limiting = []
+    for lf in (card.get("limiting_fields") or []):
+        if not isinstance(lf, dict):
+            continue
+        item = {
+            "field": str(lf.get("field") or ""),
+            "mode": str(lf.get("mode") or ""),
+            "severity": str(lf.get("severity") or "warn"),
+        }
+        for k in ("reason", "text_size_mode", "measured_pt", "limit_pt", "selected_pt"):
+            if lf.get(k) is not None:
+                item[k] = lf.get(k)
+        limiting.append(item)
     return {
         "name_layout": card.get("name_layout"),
         "roles_layout": card.get("roles_layout"),
         "fields_shrunk": shrunk,
         "exceptions": exceptions,
         "warnings": [],
+        "text_size_mode": card.get("text_size_mode") or "auto",
+        "fixed_fields": [str(x) for x in (card.get("fixed_fields") or [])],
+        "limiting_fields": limiting,
     }
 
 
@@ -389,6 +454,8 @@ def run_generator(fields, want_pdf=False, want_vectorcraft=False, png_width=1400
         ]
         if preview_lenient:
             cmd.append("--preview-lenient")
+        if norm.get("text_size_mode") == "compact":
+            cmd.extend(["--text-size-mode", "compact"])
         env = os.environ.copy()
         if os.path.isdir("/root"):
             env.setdefault("HOME", "/root")
@@ -421,6 +488,14 @@ def run_generator(fields, want_pdf=False, want_vectorcraft=False, png_width=1400
                     raw_msgs.append(str(x))
             friendly = []
             for raw_msg in raw_msgs:
+                compat = _compact_error_messages(raw_msg)
+                if compat:
+                    for m in compat:
+                        if _FORBIDDEN_ERROR_RE.search(m):
+                            m = GENERIC_GEN_ERROR
+                        if m not in friendly:
+                            friendly.append(m)
+                    continue
                 for m in _friendly_error_messages(raw_msg):
                     if _FORBIDDEN_ERROR_RE.search(m):
                         m = GENERIC_GEN_ERROR
