@@ -106,6 +106,8 @@ namecard-marker/
 | `NAMECARD_MASTER` | `master/namecard_master.vectorcraft` | 員工版母版路徑 |
 | `NAMECARD_COMMITTEE_MASTER` | 同目錄 `namecard_master_committee.vectorcraft` | 委員版母版路徑 |
 | `NAMECARD_CLI` | `vendor/vectorcraft-cli` | Linux vectorcraft-cli 路徑 |
+| `NAMECARD_TLS_CERT` | 空 | 可選：PEM 憑證路徑；連同 `NAMECARD_TLS_KEY` 設定後直接以 HTTPS 提供服務 |
+| `NAMECARD_TLS_KEY` | 空 | 可選：PEM 私鑰路徑 |
 
 ## API
 

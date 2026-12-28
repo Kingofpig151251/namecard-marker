@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import ssl
 import stat
 import subprocess
 import sys
@@ -603,6 +604,14 @@ def main():
         sys.stderr.write("Basic auth enabled\n")
     srv = ThreadingHTTPServer((HOST, PORT), Handler)
     srv.daemon_threads = True
+    tls_cert = os.environ.get("NAMECARD_TLS_CERT", "").strip()
+    tls_key = os.environ.get("NAMECARD_TLS_KEY", "").strip()
+    if tls_cert and tls_key:
+        tls_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        tls_context.minimum_version = ssl.TLSVersion.TLSv1_2
+        tls_context.load_cert_chain(certfile=tls_cert, keyfile=tls_key)
+        srv.socket = tls_context.wrap_socket(srv.socket, server_side=True)
+        sys.stderr.write("TLS enabled\n")
     sys.stderr.write(f"namecard-marker listening on {HOST}:{PORT}\n")
     try:
         srv.serve_forever()
