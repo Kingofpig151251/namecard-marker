@@ -6,7 +6,7 @@
 
 現行版本：**Round 26（2026-12-28）**——撤銷「細一級」固定字級模式，改為讓辦事處及地址四個長欄各支援 1–2 行手動換行與行首空白縮排；母版升級至 **v4**，規則升至 **v3.11**。詳細見「現行母版／規則」一節。
 
-> 部署狀態：線上容器現正運行 **Round 25**（`ba17680`）；**Round 26 尚未重新部署（redeploy）**。
+> 部署狀態：線上容器現正運行 **Round 26**（`9efaee3`）；Round 25（`ba17680`）已被取代。
 
 ## 功能
 
@@ -48,8 +48,8 @@
 - **兩個母版都只剩 `FIELD_roles_zh`** 一個 roles area block（`FIELD_roles_en` 已於 Round 16 移除）；職銜字體 **mixed-run**：CJK 段 → Noto Sans TC Bold tracking 50；非 CJK 段 → Roboto Bold tracking 0。
   - **員工版 roles**：x `18.825`、w `217.512`、框 top `59.731` 固定（＝帶3 頂）、框高動態 `h = n × leading`；硬約束＝渲染墨跡底 ≤ `85.109`＋行數上限 3（4 行 422）；n≤2 → `7.0/9.8`（B0 `66.731`），n=3 → `6.5/9.0`（B0 `66.231`）；M/E floor-ladder（1–2 行 `90.365/100.165`，3 行 `92.231/102.031`）。
   - **委員版 roles**：x `18.825`、w `217.512`；ladder `5.5→5.0→4.5`；`B0` base `46.50`（quals `50.690`、name2 `53.718`、both `64.690`）；active 上限 3 行（4 行 422）；contact 錨定不變（`mobile_y=max(94.57,last+8.0)`、`email_y=mobile_y+10.62`、`email_y≤112.866`）。
-- **品牌字體**只准 Noto Sans TC（Bold／Regular／Thin）＋Roboto（Bold／Regular）；母版全部字體 `exact`、無 missing glyph。幾何清單見 `reports\assets_round26_layout\master_v4_geometry.json`（33,590 B，`1AAC3894…`）。
-- **歷史版本註記**：Round 25（`text_size_mode` auto/compact、v3 母版）已部署於線上容器（`ba17680`）；Round 22 及更早版本均屬歷史。
+- **品牌字體**只准 Noto Sans TC（Bold／Regular／Thin）＋Roboto（Bold／Regular）；母版全部字體 `exact`、無 missing glyph。幾何清單見 `reports\assets_round26_layout\master_v4_geometry.json`（36,366 B，`05944C77…`；已加 `approved_changes`）。
+- **歷史版本註記**：Round 25（`text_size_mode` auto/compact、v3 母版、`ba17680`）已由 Round 26 取代；Round 22 及更早版本均屬歷史。
 
 ## 架構
 
@@ -69,13 +69,13 @@ vectorcraft-cli（Linux x86_64 0.26.0）
 - Fonts 目錄：`NotoSansTC-VF.ttf`、`Roboto-VF.ttf`（現行母版只用 Noto Sans TC／Roboto 品牌字重；`Play-Bold.ttf` 為早期遺留，未用於現行母版）
 - 沒有外部網絡請求；沒有前端第三方資源
 - 沒有持久化資料：每次預覽／匯出在 `/tmp` 建立暫存，完成後即時刪除
-- 現行本機檔案版本（Round 26 開發中／未 redeploy）：
+- 現行本機檔案版本（Round 26，已 redeploy）：
   - 前端 `app/static/index.html`＝`build-context/static/index.html`：`4D4246095A7B421746673F222AFE83CDDB10434F8376D577C32D39F4179332B4`（66,959 B；Round 26 已移除「細一級」、四長欄改 textarea、電話 `maxlength="14"`、`limiting_fields` 新文案）
   - 後端 `app/server.py`：`D2956F6D78385CDCD1C4FE9A13D893D1DC3C99E915973594C1A1DE2F787B5934`（31,776 B）
-  - 生成器 `build-context/tools/generate_namecards.py`：`3D285049E4A375CDD5B9D2CAF64D2A961F253A7873D3F4B8353E4DF9E0CBC780`（199,559 B；註：`D:\Name Card\_Workflow\tools\generate_namecards.py` 為 199,558 B，差 1 byte）
+  - 生成器 `build-context/tools/generate_namecards.py`：`7A400266D32821D28A1A7CE590173BDE3B487322523F2D3C3925D52E154DEC5E`（199,884 B）
   - 母版 v4（兩版）：staff `352EF12F…`（402,631 B）、committee `7E98BF56…`（403,755 B）
   - 規則 v3.11：`0F34F030…`（110,169 B）
-  - 線上容器：仍為 **Round 25**（`ba17680`）；Round 26 需待 QA 驗收及用戶批准後方可 redeploy。
+  - 線上容器：**Round 26**（`9efaee3`）；Round 25 已被取代，可經 git 歷史回滾。
 
 ## 檔案
 
