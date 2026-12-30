@@ -3,11 +3,13 @@
 """
 SideBySide 名卡自動生成器（S3 Automation）
 
-版本：v3（2026-12-18）——對應母版 v3：13 個可變 placeholder（FIELD_*）＋
+版本：v3.3（2026-12-28）——對應母版 v4（Round 26）：13 個可變 placeholder（FIELD_*）＋
       3 個固定文字（STATIC_website／STATIC_org_name_zh／STATIC_org_name_en）。
-      v3 佈局：姓名同一行動態 x（超出 fallback 兩行）、職銜中英垂直排列
+      v4 佈局：姓名同一行動態 x（超出 fallback 兩行）、職銜中英垂直排列
       （超限兩欄 fallback）、tel/fax 同行 pipe、office_en／address_en 面積文字、
-      qualifications 中英混合 run；所有 fallback 選項寫入 manifest layout／exceptions。
+      qualifications 中英混合 run；Round 26 起 office_zh／office_en／
+      address_zh／address_en 可用手動換行（最多 2 行，逐行量度、整欄同一字級），
+      roles_zh 最多 3 行；所有 fallback 選項寫入 manifest layout／exceptions。
       CSV 的 website／org_name_zh／org_name_en 一律忽略（unused／fixed），
       生成器唔會再由 CSV 覆蓋或改動 3 個 STATIC_* 物件。
 
@@ -38,8 +40,8 @@ import unicodedata
 from datetime import datetime
 
 GENERATOR_NAME = "generate_namecards.py"
-GENERATOR_VERSION = "3.2"
-GENERATOR_MASTER_VERSION = "v3 (staff) + committee-v1"  # 13 可變 placeholder + 3 固定 STATIC_* 文字
+GENERATOR_VERSION = "3.3"
+GENERATOR_MASTER_VERSION = "v4 (staff) + committee-v4"  # 13 可變 placeholder + 3 固定 STATIC_* 文字
 
 DEFAULT_MASTER = r"D:\Name Card\_Workflow\master\namecard_master.vectorcraft"
 DEFAULT_COMMITTEE_MASTER = r"D:\Name Card\_Workflow\master\namecard_master_committee.vectorcraft"
@@ -63,7 +65,7 @@ REQUIRED_FONTS_V3 = {
 }
 
 # ---------------------------------------------------------------------------
-# v3 版面常數（master_rules.md v3 §4／§5；所有座標為 card-local pt）
+# v4 版面常數（master_rules.md v4 §4／§5；Round 26 更新背面 y 座標；所有座標為 card-local pt）
 # 注意：§5 fallback 數字為規則 v3 現行「提案」，待 Producer／用戶確認；
 #      如規則調整，只需同步本段常數（及對應 manifest layout 欄）。
 # ---------------------------------------------------------------------------
@@ -118,7 +120,7 @@ MOBILE_LADDER = [7.0, 6.5, 6.0, 5.5]
 EMAIL_LADDER = [7.0, 6.5, 6.0, 5.5]
 
 # 背面 T｜F 同行（§5.4）
-TEL_FAX_BASELINE = 94.628
+TEL_FAX_BASELINE = 106.500
 TEL_FAX_MAX_WIDTH = 217.512
 TEL_FAX_LADDER = [7.0, 6.5, 6.0, 5.5]
 TEL_FAX_GAP_FACTOR = 0.248             # 7pt → 1.736pt；其後 0.248 × 字級
@@ -126,11 +128,11 @@ TEL_FAX_GAP_FACTOR = 0.248             # 7pt → 1.736pt；其後 0.248 × 字�
 # 背面其他欄位（§5.5）
 OFFICE_ZH_BASELINE = 24.300
 OFFICE_ZH_MAX_WIDTH = 217.512
-ADDRESS_ZH_BASELINE = 65.228
+ADDRESS_ZH_BASELINE = 65.800
 ADDRESS_ZH_MAX_WIDTH = 217.512
-OFFICE_EN_TOP = 27.606
+OFFICE_EN_TOP = 37.606
 OFFICE_EN_WIDTH = 155.05
-ADDRESS_EN_TOP = 68.534
+ADDRESS_EN_TOP = 79.206
 # Round 12：地址英文框寬由 217.512 → 165.0（兩行斷點固定為
 # "Room 603, Duke of Windsor Social Service Building," /
 # "15 Hennessy Road, Wanchai, Hong Kong"；office_en 維持 155.05 不受影響）
@@ -186,12 +188,12 @@ COMMITTEE_MOBILE_EMAIL_GAP = 10.62          # Round 19：email = mobile + 10.62�
 COMMITTEE_ROLES_EMAIL_MAX_BASELINE = 112.866  # email_y + 1.709 ≤ 114.575（QR top）→ 上限 112.866（R16）
 COMMITTEE_CONTACT_MAX_WIDTH = MOBILE_MAX_WIDTH  # 217.512（同員工版）
 COMMITTEE_OFFICE_ZH_BASELINE = 24.300
-COMMITTEE_OFFICE_EN_TOP = 27.606
-# Round 12：委員版卡背統一用員工版排版（移除 −4.90 位移；address_zh／address_en／tel／fax
-# 與 staff v3 相同位置：address_zh baseline 65.228、address_en top 68.534、T｜F 94.628）
-COMMITTEE_ADDRESS_ZH_BASELINE = ADDRESS_ZH_BASELINE          # 65.228
-COMMITTEE_ADDRESS_EN_TOP = ADDRESS_EN_TOP                    # 68.534
-COMMITTEE_TEL_FAX_BASELINE = TEL_FAX_BASELINE                # 94.628
+COMMITTEE_OFFICE_EN_TOP = 37.606
+# Round 26：委員版卡背統一用員工版 v4 排版（移除 −4.90 位移；address_zh／address_en／tel／fax
+# 與 staff v4 相同位置：address_zh baseline 65.800、address_en top 79.206、T｜F 106.500）
+COMMITTEE_ADDRESS_ZH_BASELINE = ADDRESS_ZH_BASELINE          # 65.800
+COMMITTEE_ADDRESS_EN_TOP = ADDRESS_EN_TOP                    # 79.206
+COMMITTEE_TEL_FAX_BASELINE = TEL_FAX_BASELINE                # 106.500
 COMMITTEE_BACK_SHIFT = 0.0                                   # Round 12：已停用（保留常數作向後兼容）
 
 # 由 master_rules.md v3 固定的欄位規格（生成器啟動時會同母版逐一核對）
@@ -350,41 +352,23 @@ AREA_RULES = [
     ("FIELD_address_en", "address_en", ADDRESS_EN_WIDTH, AREA_LADDER),
 ]
 
-# Round 25：文字大小模式（auto＝現行自動縮字，完全不變；compact＝「細一級（固定）」，
-# 只試各欄 base 的下一級一次，唔 fit 即 GenerationError，唔會偷偷縮返或轉返標準）。
-# 開放 8 個內文欄（qualifications、office_zh/en、address_zh/en、tel/fax、mobile、email）；
-# name／name_title_zh／roles 唔開放，ladder／幾何完全不變。
-TEXT_SIZE_MODES = ("auto", "compact")
-TEXT_SIZE_MODE_DEFAULT = "auto"
-COMPACT_SIZES = {
-    "qualifications": 5.5,
-    "mobile": 6.5, "email": 6.5,
-    "office_zh": 6.5, "address_zh": 6.5,
-    "office_en": 6.5, "address_en": 6.5,
-    "tel": 6.5, "fax": 6.5,
-}
-COMPACT_MIN_PT = 5.5
-COMPACT_FIELDS = tuple(COMPACT_SIZES)
+# Round 26：「細一級（compact）」固定字級模式已全套移除；各欄一律沿用原本 auto 縮字階梯。
+# --text-size-mode 只為舊 client 保留一輪 no-op（接受任何值、不影響輸出）。
+# 手動換行欄（roles_zh、office_zh、office_en、address_zh、address_en）逐行量度，
+# 整欄共用同一 selected_pt（area 用 overflow flag＋真渲染墨跡判行數／溢出）。
 
 
-def fixed_mode_enabled(text_size_mode):
-    return text_size_mode == "compact"
-
-
-def limiting_from_shrink(field_shrink, text_size_mode):
-    """Round 25：預覽提示用（新欄位，唔郁 summary.warnings）。
-    auto：某欄已用到 ladder 最細一級（再縮無路）→ severity=warn（可修，不阻下載）。
-    compact：固定細一級已通過 fit 檢查，無 limiting（唔 fit 會直接 GenerationError）。
+def limiting_from_shrink(field_shrink, text_size_mode=None):
+    """預覽提示用（唔郁 summary.warnings）。
+    某欄已用到 ladder 最細一級（再縮無路）→ severity=warn（可修，不阻下載）。
     """
     out = []
-    for key in COMPACT_FIELDS:
+    for key in FIELD_KEYS:
         fs = field_shrink.get(key) or {}
         if fs.get("empty"):
             continue
         cands = fs.get("candidates") or []
         sizes = [c.get("size_pt") for c in cands]
-        if text_size_mode == "compact":
-            continue
         if sizes and fs.get("selected_pt") == sizes[-1]:
             measured = fs.get("measured_width_pt")
             if measured is None and cands:
@@ -396,7 +380,6 @@ def limiting_from_shrink(field_shrink, text_size_mode):
                 "field_id": fs.get("field_id"),
                 "mode": fs.get("mode") or "point",
                 "reason": "shrink_floor",
-                "text_size_mode": text_size_mode,
                 "measured_pt": measured,
                 "limit_pt": fs.get("limit_pt"),
                 "selected_pt": fs.get("selected_pt"),
@@ -405,12 +388,8 @@ def limiting_from_shrink(field_shrink, text_size_mode):
     return out
 
 
-def probe_sizes(key, ladder, text_size_mode):
-    """probe 用候選清單：auto＝原本 ladder；compact＝該欄固定細一級（只有一個候選）。"""
-    if text_size_mode == "compact":
-        fixed = COMPACT_SIZES.get(key)
-        if fixed is not None:
-            return [fixed]
+def probe_sizes(key, ladder, text_size_mode=None):
+    """兼容舊呼叫：Round 26 只有原本 ladder，沒有固定字級分支。"""
     return list(ladder)
 
 
@@ -1058,6 +1037,49 @@ def clean(v):
     return (v or "").strip()
 
 
+# Round 26：與 server normalize 一致；generator 為最終防線。
+_ZERO_WIDTH_CONTROL_RE = re.compile(
+    "[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f"
+    "\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]"
+)
+MULTILINE_TEXT_FIELDS = {
+    "roles_zh": 3,
+    "office_zh": 2,
+    "office_en": 2,
+    "address_zh": 2,
+    "address_en": 2,
+}
+
+
+def normalize_text(v):
+    s = str(v or "").replace("\r\n", "\n").replace("\r", "\n")
+    s = s.replace("\t", " ").replace("\u00a0", " ")
+    return _ZERO_WIDTH_CONTROL_RE.sub("", s)
+
+
+def normalize_single(v):
+    return normalize_text(v).strip()
+
+
+def normalize_multiline(v, field):
+    lines = normalize_text(v).split("\n")
+    if field == "roles_zh":
+        lines = [ln.strip() for ln in lines]
+    else:
+        lines = [ln.rstrip() for ln in lines]  # 四長欄保留行首 ASCII/U+3000
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+def normalize_card_text(v, field):
+    if field in MULTILINE_TEXT_FIELDS:
+        return "\n".join(normalize_multiline(v, field))
+    return normalize_single(v)
+
+
 def validate_card(row, all_rows, lenient_preview=False):
     errs = []
     card_id = clean(row.get("card_id"))
@@ -1106,17 +1128,27 @@ def validate_card(row, all_rows, lenient_preview=False):
         if len(v) > limit:
             errs.append("%s 長度 %d 超過 schema 上限 %d" % (f, len(v), limit))
 
-    # 單行欄位不可含換行（website／org_name_zh／org_name_en 屬 v2 固定欄，忽略）
+    # 單行欄位不可含換行；Round 26 四長欄開放 1–2 行
     single_line_fields = [
         "card_id", "year", "card_type", "status", "quantity", "name_zh", "name_title_zh",
         "name_en", "qualifications", "name_line_raw", "role_count",
-        "unit_code", "plan_name_zh", "plan_name_en", "office_zh", "office_en",
-        "address_zh", "address_en", "tel", "fax", "mobile", "email",
+        "unit_code", "plan_name_zh", "plan_name_en",
+        "tel", "fax", "mobile", "email",
         "qr_url", "notes",
     ]
     for f in single_line_fields:
         if "\n" in (row.get(f) or "") or "\r" in (row.get(f) or ""):
             errs.append("%s 不可含換行" % f)
+
+    for f in ("office_zh", "office_en", "address_zh", "address_en"):
+        lines = normalize_multiline(row.get(f), f)
+        if any(not ln for ln in lines):
+            errs.append("%s 含空白行" % f)
+        if len(lines) > MULTILINE_TEXT_FIELDS[f]:
+            errs.append(
+                "%s 行數 %d 超過上限 %d"
+                % (f, len(lines), MULTILINE_TEXT_FIELDS[f])
+            )
 
     # role_count / roles 行數
     rc_raw = clean(row.get("role_count"))
@@ -1130,10 +1162,7 @@ def validate_card(row, all_rows, lenient_preview=False):
                 errs.append("role_count 必須 1–%d：%d" % (ROLE_COUNT_MAX, role_count))
 
     def split_lines(val):
-        s = (val or "").replace("\r\n", "\n").replace("\r", "\n").strip()
-        if not s:
-            return []
-        return s.split("\n")
+        return normalize_multiline(val, "roles_zh")
 
     lines_roles = split_lines(row.get("roles"))
     lines_zh = split_lines(row.get("roles_zh"))
@@ -1200,12 +1229,12 @@ def validate_card(row, all_rows, lenient_preview=False):
 
 def build_values(row):
     """把 CSV 欄位組成注入文字（前綴／後綴依 master_rules §4；v2 只注入 13 個可變欄位）。"""
-    plan_zh = clean(row.get("plan_name_zh"))
-    plan_en = clean(row.get("plan_name_en"))
-    office_zh = plan_zh if plan_zh else clean(row.get("office_zh"))
-    office_en = plan_en if plan_en else clean(row.get("office_en"))
-    name_zh_raw = clean(row.get("name_zh"))
-    explicit_title = clean(row.get("name_title_zh"))
+    plan_zh = normalize_single(row.get("plan_name_zh"))
+    plan_en = normalize_single(row.get("plan_name_en"))
+    office_zh = plan_zh if plan_zh else normalize_card_text(row.get("office_zh"), "office_zh")
+    office_en = plan_en if plan_en else normalize_card_text(row.get("office_en"), "office_en")
+    name_zh_raw = normalize_single(row.get("name_zh"))
+    explicit_title = normalize_single(row.get("name_title_zh"))
     if explicit_title:
         if name_zh_raw == explicit_title:
             staff_name_zh = name_zh_raw
@@ -1222,8 +1251,7 @@ def build_values(row):
 
     # Round 16：單一 roles block（roles_zh 一條 string）；舊 roles_zh+roles_en 逐行 pair 合併
     def _rlines(val):
-        ss = str(val or "").replace("\r\n", "\n").replace("\r", "\n").strip()
-        return [ln.strip() for ln in ss.split("\n")] if ss else []
+        return normalize_multiline(val, "roles_zh")
     _rzh = _rlines(row.get("roles_zh"))
     _ren = _rlines(row.get("roles_en"))
     if _rzh and _ren:
@@ -1237,9 +1265,9 @@ def build_values(row):
         _rblock = _rzh or _ren
     roles_zh_text = "\n".join(_rblock)
 
-    mobile = clean(row.get("mobile"))
-    tel_raw = clean(row.get("tel"))
-    fax_raw = clean(row.get("fax"))
+    mobile = normalize_single(row.get("mobile"))
+    tel_raw = normalize_single(row.get("tel"))
+    fax_raw = normalize_single(row.get("fax"))
     # v3 §5.4：tel/fax 同一行，fax 物件自帶 `| ` pipe 前綴；空值規則見下
     if tel_raw and fax_raw:
         tel_text = "T " + tel_raw
@@ -1259,15 +1287,15 @@ def build_values(row):
         contact_mode = "both_empty"
     values = {
         "name_zh": staff_name_zh,
-        "name_en": clean(row.get("name_en")),
-        "qualifications": clean(row.get("qualifications")),
+        "name_en": normalize_single(row.get("name_en")),
+        "qualifications": normalize_single(row.get("qualifications")),
         "roles_zh": roles_zh_text,
         "mobile": ("M " + mobile) if mobile else "",
-        "email": "E " + clean(row.get("email")),
+        "email": "E " + normalize_single(row.get("email")),
         "office_zh": office_zh,
         "office_en": office_en,
-        "address_zh": clean(row.get("address_zh")),
-        "address_en": clean(row.get("address_en")),
+        "address_zh": normalize_card_text(row.get("address_zh"), "address_zh"),
+        "address_en": normalize_card_text(row.get("address_en"), "address_en"),
         "tel": tel_text,
         "fax": fax_text,
     }
@@ -1643,12 +1671,6 @@ def probe_qualifications(cli, master_ctx, values, card_id, text_size_mode="auto"
     if chosen is None:
         details = ["qualifications 候選：" + json.dumps(candidates, ensure_ascii=False),
                    "值：%r" % value]
-        if text_size_mode == "compact":
-            raise GenerationError(
-                "%s：qualifications 於 %spt（細一級固定）仍超寬（上限 %spt）"
-                % (card_id, COMPACT_SIZES["qualifications"], QUALIFICATIONS_MAX_WIDTH),
-                details,
-            )
         raise GenerationError(
             "%s：qualifications 於 5.0pt 仍超寬（上限 %spt）" % (card_id, QUALIFICATIONS_MAX_WIDTH),
             details,
@@ -1684,24 +1706,26 @@ def probe_point_fields(cli, master_ctx, values, card_id, text_size_mode="auto"):
         val = values[key]
         if not val:
             continue
+        lines = val.split("\n") if key in MULTILINE_TEXT_FIELDS else [val]
         cand_sizes = probe_sizes(key, sizes, text_size_mode)
-        add({"command": "text.setText", "params": {"id": ids[fid], "text": val}},
-            "point_text:%s" % fid)
-        for s in cand_sizes:
-            add({"command": "text.setStyle", "params": {
-                "id": ids[fid], "size": s, "leading": leading_14(s),
-            }}, "point_style:%s:%s" % (fid, s))
-            add({"command": "document.inspect", "params": {"ids": [ids[fid]]}},
-                "point_inspect:%s:%s" % (fid, s))
+        for li, line in enumerate(lines):
+            add({"command": "text.setText", "params": {"id": ids[fid], "text": line}},
+                "point_text:%s:%d" % (fid, li))
+            for s in cand_sizes:
+                add({"command": "text.setStyle", "params": {
+                    "id": ids[fid], "size": s, "leading": leading_14(s),
+                }}, "point_style:%s:%d:%s" % (fid, li, s))
+                add({"command": "document.inspect", "params": {"ids": [ids[fid]]}},
+                    "point_inspect:%s:%d:%s" % (fid, li, s))
     results = run_probe(cli, master_ctx, card_id, cmds, labels) if cmds else []
     widths = {}
     for res, lab in zip(results, labels):
         if lab.startswith("point_inspect:"):
-            _, fid, s = lab.split(":")
+            _, fid, li, s = lab.split(":")
             ws = parse_inspect_widths(res)
             if str(ids[fid]) not in ws:
                 raise GenerationError("%s：量度唔到 %s 寬度（%spt）" % (card_id, fid, s))
-            widths[(fid, float(s))] = ws[str(ids[fid])]
+            widths[(fid, int(li), float(s))] = ws[str(ids[fid])]
 
     selected_sizes = {}
     field_shrink = {}
@@ -1709,47 +1733,56 @@ def probe_point_fields(cli, master_ctx, values, card_id, text_size_mode="auto"):
     details = []
     for fid, key, limit, sizes in POINT_RULES:
         base = sizes[0]
-        fixed = probe_sizes(key, sizes, text_size_mode)
-        is_fixed = text_size_mode == "compact" and key in COMPACT_SIZES
-        val = values[key]
-        if not val:
+        cur_val = values[key]
+        if not cur_val:
             selected_sizes[key] = base
             field_shrink[key] = {
                 "base_pt": base, "selected_pt": base, "shrunk": False,
                 "mode": "point", "limit_pt": limit, "measured_width_pt": 0.0,
-                "empty": True, "fixed": is_fixed,
+                "empty": True,
             }
             continue
+        cur_lines = (cur_val.split("\n") if key in MULTILINE_TEXT_FIELDS else [cur_val])
         cand = []
         chosen = None
-        for s in fixed:
-            w = widths.get((fid, s))
-            if w is None:
-                raise GenerationError("%s：量度唔到 %s 於 %spt 的寬度" % (card_id, key, s))
-            fits = w <= limit + 1e-6
-            cand.append({"size_pt": s, "width_pt": r3(w), "fits": fits})
+        for s in sizes:
+            line_ws = []
+            for li in range(len(cur_lines)):
+                w = widths.get((fid, li, s))
+                if w is None:
+                    raise GenerationError("%s：量度唔到 %s 於 %spt 的寬度" % (card_id, key, s))
+                line_ws.append(w)
+            w_max = max(line_ws) if line_ws else 0.0
+            fits = w_max <= limit + 1e-6
+            cand.append({
+                "size_pt": s, "width_pt": r3(w_max), "fits": fits,
+                "line_widths_pt": [r3(x) for x in line_ws],
+            })
             if fits and chosen is None:
                 chosen = s
         if chosen is None:
-            if is_fixed:
-                errors.append(
-                    "%s：%s 於 %spt（細一級固定）仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
-                    % (card_id, key, fixed[-1], widths[(fid, fixed[-1])], limit, val)
-                )
-            else:
-                errors.append(
-                    "%s：%s 在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
-                    % (card_id, key, sizes[-1], widths[(fid, sizes[-1])], limit, val)
-                )
+            worst_li = max(
+                range(len(cur_lines)),
+                key=lambda i: widths.get((fid, i, sizes[-1]), 0.0),
+            )
+            errors.append(
+                "%s：%s 第 %d 行太長，在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
+                % (card_id, key, worst_li + 1, sizes[-1],
+                   widths.get((fid, worst_li, sizes[-1]), 0.0), limit,
+                   cur_lines[worst_li])
+            )
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
-            chosen = fixed[-1]
+            chosen = sizes[-1]
         selected_sizes[key] = chosen
+        chosen_ws = [
+            widths.get((fid, li, chosen), 0.0) for li in range(len(cur_lines))
+        ]
         field_shrink[key] = {
             "base_pt": base, "selected_pt": chosen,
-            "shrunk": (chosen != base) and not is_fixed, "mode": "point",
+            "shrunk": chosen != base, "mode": "point",
             "limit_pt": limit,
-            "measured_width_pt": r3(widths[(fid, chosen)]),
-            "fixed": is_fixed,
+            "measured_width_pt": r3(max(chosen_ws) if chosen_ws else 0.0),
+            "line_widths_pt": [r3(x) for x in chosen_ws],
             "candidates": cand,
         }
     if errors:
@@ -1766,14 +1799,13 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT, tex
     fax_text = values["fax"]
     master_fax_x = master_ctx["fields"]["FIELD_fax"]["master_x_pt"]
     base = 7.0
-    ladder = probe_sizes("tel", TEL_FAX_LADDER, text_size_mode)
-    is_fixed = text_size_mode == "compact"
+    ladder = TEL_FAX_LADDER
 
     def empty_entry():
         return {
             "base_pt": base, "selected_pt": base, "shrunk": False,
             "mode": "point", "limit_pt": TEL_FAX_MAX_WIDTH,
-            "measured_width_pt": 0.0, "empty": True, "fixed": is_fixed,
+            "measured_width_pt": 0.0, "empty": True,
         }
 
     if not tel_text and not fax_text:
@@ -1843,12 +1875,6 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT, tex
     if chosen is None:
         details = ["tel/fax 候選：" + json.dumps(candidates, ensure_ascii=False),
                    "tel_text=%r fax_text=%r" % (tel_text, fax_text)]
-        if is_fixed:
-            raise GenerationError(
-                "%s：tel／fax 合併行於 %spt（細一級固定）仍超寬（上限 %spt）"
-                % (card_id, ladder[-1], TEL_FAX_MAX_WIDTH),
-                details,
-            )
         raise GenerationError(
             "%s：tel／fax 合併行於 5.5pt 仍超寬（上限 %spt）"
             % (card_id, TEL_FAX_MAX_WIDTH),
@@ -1873,18 +1899,16 @@ def probe_tel_fax(cli, master_ctx, values, meta, card_id, left=CONTENT_LEFT, tex
                 "base_pt": base, "selected_pt": base, "shrunk": False,
                 "mode": "point", "limit_pt": TEL_FAX_MAX_WIDTH,
                 "measured_width_pt": 0.0, "empty": True, "candidates": candidates,
-                "fixed": is_fixed,
             }
         return {
             "base_pt": base,
             "selected_pt": chosen,
-            "shrunk": chosen != base and not is_fixed,
+            "shrunk": chosen != base,
             "mode": "point",
             "limit_pt": TEL_FAX_MAX_WIDTH,
             "measured_width_pt": (
                 r3(chosen_metrics["wt"]) if key == "tel" else r3(chosen_metrics["wf"])
             ),
-            "fixed": is_fixed,
             "candidates": candidates,
         }
 
@@ -1953,12 +1977,10 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
     details = []
     for fid, key, width, sizes in AREA_RULES:
         base = sizes[0]
-        fixed = probe_sizes(key, sizes, text_size_mode)
-        is_fixed = text_size_mode == "compact"
         val = values[key]
         cand = []
         chosen = None
-        for s in fixed:
+        for s in sizes:
             lead = leading_14(s)
             h = round(AREA_MAX_LINES * lead, 2)
             ov = area_ov.get((fid, s))
@@ -1973,29 +1995,21 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
             if fits and chosen is None:
                 chosen = s
         if chosen is None:
-            if is_fixed:
-                errors.append(
-                    "%s：%s 於 %spt（細一級固定）仍 overflow（面積 %.2f×%.2fpt，最多 2 行），內容：%r"
-                    % (card_id, key, fixed[-1], width,
-                       round(AREA_MAX_LINES * leading_14(fixed[-1]), 2), val)
-                )
-            else:
-                errors.append(
-                    "%s：%s 在 %spt 仍 overflow（面積 %.2f×%.2fpt，最多 2 行），內容：%r"
-                    % (card_id, key, sizes[-1], width,
-                       round(AREA_MAX_LINES * leading_14(sizes[-1]), 2), val)
-                )
+            errors.append(
+                "%s：%s 有行太長，在 %spt 仍 overflow（面積 %.2f×%.2fpt，最多 2 行），內容：%r"
+                % (card_id, key, sizes[-1], width,
+                   round(AREA_MAX_LINES * leading_14(sizes[-1]), 2), val)
+            )
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
-            chosen = fixed[-1]
+            chosen = sizes[-1]
         lead = leading_14(chosen)
         h = round(AREA_MAX_LINES * lead, 2)
         selected_sizes[key] = chosen
         field_shrink[key] = {
             "base_pt": base, "selected_pt": chosen,
-            "shrunk": (chosen != base) and not is_fixed,
+            "shrunk": chosen != base,
             "mode": "area", "limit_pt": width, "max_lines": AREA_MAX_LINES,
             "area_width_pt": width, "area_height_pt": h,
-            "fixed": is_fixed,
             "overflow_at_sizes_pt": [c["size_pt"] for c in cand if c["overflow"]],
             "candidates": cand,
         }
@@ -2211,7 +2225,6 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
         "layout": name["layout"],
         "gap_pt": name["gap_pt"],
         "combined_width_pt": name["combined_width_pt"],
-        "fixed": False,
         "candidates": name["candidates"],
     }
     field_shrink["name_en"] = {
@@ -2222,16 +2235,14 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
         "layout": name["layout"],
         "gap_pt": name["gap_pt"],
         "combined_width_pt": name["combined_width_pt"],
-        "fixed": False,
         "candidates": name["candidates"],
     }
     field_shrink["qualifications"] = {
         "base_pt": 6.0, "selected_pt": quals["size_pt"],
-        "shrunk": (quals["size_pt"] != 6.0) and text_size_mode != "compact", "mode": "point",
+        "shrunk": quals["size_pt"] != 6.0, "mode": "point",
         "limit_pt": QUALIFICATIONS_MAX_WIDTH,
         "measured_width_pt": quals["width_pt"],
         "runs_mode": quals["mode"], "fallback": quals["fallback"],
-        "fixed": text_size_mode == "compact",
         "candidates": quals["candidates"],
     }
     cands = roles["candidates"]
@@ -2243,7 +2254,6 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
         "limit_pt": frame["width_pt"],
         "area_width_pt": frame["width_pt"],
         "area_height_pt": roles["area_height_pt"],
-        "fixed": False,
         "overflow_at_sizes_pt": [
             c["size_pt"] for c in cands if c.get("roles_zh_overflow")
         ],
@@ -2278,8 +2288,7 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
         "layout": layout,
         "values": values,
         "meta": meta,
-        "text_size_mode": text_size_mode,
-        "limiting_fields": limiting_from_shrink(field_shrink, text_size_mode),
+        "limiting_fields": limiting_from_shrink(field_shrink),
     }
 
 
@@ -2759,15 +2768,17 @@ def resolve_committee_name(name_zh, explicit_title):
 
 def build_committee_values(row):
     card_id = clean(row.get("card_id"))
-    plan_zh = clean(row.get("plan_name_zh"))
-    plan_en = clean(row.get("plan_name_en"))
-    office_zh = plan_zh if plan_zh else clean(row.get("office_zh"))
-    office_en = plan_en if plan_en else clean(row.get("office_en"))
-    explicit_title = clean(row.get("name_title_zh"))
-    name_core, name_title, name_title_source = resolve_committee_name(row.get("name_zh"), explicit_title)
-    mobile = clean(row.get("mobile"))
-    tel_raw = clean(row.get("tel"))
-    fax_raw = clean(row.get("fax"))
+    plan_zh = normalize_single(row.get("plan_name_zh"))
+    plan_en = normalize_single(row.get("plan_name_en"))
+    office_zh = plan_zh if plan_zh else normalize_card_text(row.get("office_zh"), "office_zh")
+    office_en = plan_en if plan_en else normalize_card_text(row.get("office_en"), "office_en")
+    explicit_title = normalize_single(row.get("name_title_zh"))
+    name_core, name_title, name_title_source = resolve_committee_name(
+        normalize_single(row.get("name_zh")), explicit_title
+    )
+    mobile = normalize_single(row.get("mobile"))
+    tel_raw = normalize_single(row.get("tel"))
+    fax_raw = normalize_single(row.get("fax"))
     if tel_raw and fax_raw:
         tel_text = "T " + tel_raw
         fax_text = "| F " + fax_raw
@@ -2785,8 +2796,7 @@ def build_committee_values(row):
         fax_text = ""
         contact_mode = "both_empty"
     def _lines(val):
-        s = str(val or "").replace("\r\n", "\n").replace("\r", "\n").strip()
-        return [ln.strip() for ln in s.split("\n")] if s else []
+        return normalize_multiline(val, "roles_zh")
     zh_lines = _lines(row.get("roles_zh"))
     en_lines = _lines(row.get("roles_en"))
     legacy_separate = False
@@ -2814,15 +2824,15 @@ def build_committee_values(row):
     values = {
         "name_zh": name_core,
         "name_title_zh": name_title,
-        "name_en": clean(row.get("name_en")),
-        "qualifications": clean(row.get("qualifications")),
+        "name_en": normalize_single(row.get("name_en")),
+        "qualifications": normalize_single(row.get("qualifications")),
         "roles_zh": roles_block,
         "mobile": ("M " + mobile) if mobile else "",
-        "email": "E " + clean(row.get("email")),
+        "email": "E " + normalize_single(row.get("email")),
         "office_zh": office_zh,
         "office_en": office_en,
-        "address_zh": clean(row.get("address_zh")),
-        "address_en": clean(row.get("address_en")),
+        "address_zh": normalize_card_text(row.get("address_zh"), "address_zh"),
+        "address_en": normalize_card_text(row.get("address_en"), "address_en"),
         "tel": tel_text,
         "fax": fax_text,
     }
@@ -2839,7 +2849,7 @@ def build_committee_values(row):
         "name_title_zh": name_title,
         "name_title_zh_input": explicit_title,
         "name_title_source": name_title_source,
-        "name_zh_raw": clean(row.get("name_zh")),
+        "name_zh_raw": normalize_single(row.get("name_zh")),
         "role_count": role_count,
         "role_lines": block_lines,
     }
@@ -3032,12 +3042,6 @@ def probe_committee_qualifications(cli, master_ctx, values, card_id, name_layout
             cli, master_ctx, card_id, value, "single_font_fallback", text_size_mode
         )
     if chosen is None:
-        if text_size_mode == "compact":
-            raise GenerationError(
-                "%s：qualifications 於 %spt（細一級固定）仍超寬（上限 %spt）"
-                % (card_id, COMPACT_SIZES["qualifications"], COMMITTEE_QUALIFICATIONS_MAX_WIDTH),
-                ["qualifications 候選：" + json.dumps(candidates, ensure_ascii=False), "值：%r" % value],
-            )
         raise GenerationError(
             "%s：qualifications 於 5.0pt 仍超寬（上限 %spt）" % (card_id, COMMITTEE_QUALIFICATIONS_MAX_WIDTH),
             ["qualifications 候選：" + json.dumps(candidates, ensure_ascii=False), "值：%r" % value],
@@ -3073,69 +3077,79 @@ def probe_committee_points(cli, master_ctx, values, card_id, text_size_mode="aut
         val = values[key]
         if not val:
             continue
+        lines = val.split("\n") if key in MULTILINE_TEXT_FIELDS else [val]
         cand_sizes = probe_sizes(key, sizes, text_size_mode)
-        add({"command": "text.setText", "params": {"id": ids[fid], "text": val}}, "cpoint_text:%s" % fid)
-        for s in cand_sizes:
-            add({"command": "text.setStyle", "params": {
-                "id": ids[fid], "size": s, "leading": leading_14(s),
-            }}, "cpoint_style:%s:%s" % (fid, s))
-            add({"command": "document.inspect", "params": {"ids": [ids[fid]]}},
-                "cpoint_inspect:%s:%s" % (fid, s))
+        for li, line in enumerate(lines):
+            add({"command": "text.setText", "params": {"id": ids[fid], "text": line}},
+                "cpoint_text:%s:%d" % (fid, li))
+            for s in cand_sizes:
+                add({"command": "text.setStyle", "params": {
+                    "id": ids[fid], "size": s, "leading": leading_14(s),
+                }}, "cpoint_style:%s:%d:%s" % (fid, li, s))
+                add({"command": "document.inspect", "params": {"ids": [ids[fid]]}},
+                    "cpoint_inspect:%s:%d:%s" % (fid, li, s))
     results = run_probe(cli, master_ctx, card_id, cmds, labels) if cmds else []
     widths = {}
     for res, lab in zip(results, labels):
         if lab.startswith("cpoint_inspect:"):
-            _, fid, s = lab.split(":")
+            _, fid, li, s = lab.split(":")
             ws = parse_inspect_widths(res)
             if str(ids[fid]) not in ws:
                 raise GenerationError("%s：量度唔到 %s 寬度（%spt）" % (card_id, fid, s))
-            widths[(fid, float(s))] = ws[str(ids[fid])]
+            widths[(fid, int(li), float(s))] = ws[str(ids[fid])]
     selected_sizes = {}
     field_shrink = {}
     errors = []
     details = []
     for fid, key, _layer, limit, sizes in COMMITTEE_POINT_RULES:
         base = sizes[0]
-        fixed = probe_sizes(key, sizes, text_size_mode)
-        is_fixed = text_size_mode == "compact"
-        val = values[key]
-        if not val:
+        cur_val = values[key]
+        if not cur_val:
             selected_sizes[key] = base
             field_shrink[key] = {
                 "base_pt": base, "selected_pt": base, "shrunk": False,
                 "mode": "point", "limit_pt": limit, "measured_width_pt": 0.0, "empty": True,
-                "fixed": is_fixed,
             }
             continue
+        cur_lines = (cur_val.split("\n") if key in MULTILINE_TEXT_FIELDS else [cur_val])
         cand = []
         chosen = None
-        for s in fixed:
-            w = widths.get((fid, s))
-            if w is None:
-                raise GenerationError("%s：量度唔到 %s 於 %spt 的寬度" % (card_id, key, s))
-            fits = w <= limit + 1e-6
-            cand.append({"size_pt": s, "width_pt": r3(w), "fits": fits})
+        for s in sizes:
+            line_ws = []
+            for li in range(len(cur_lines)):
+                w = widths.get((fid, li, s))
+                if w is None:
+                    raise GenerationError("%s：量度唔到 %s 於 %spt 的寬度" % (card_id, key, s))
+                line_ws.append(w)
+            w_max = max(line_ws) if line_ws else 0.0
+            fits = w_max <= limit + 1e-6
+            cand.append({
+                "size_pt": s, "width_pt": r3(w_max), "fits": fits,
+                "line_widths_pt": [r3(x) for x in line_ws],
+            })
             if fits and chosen is None:
                 chosen = s
         if chosen is None:
-            if is_fixed:
-                errors.append(
-                    "%s：%s 於 %spt（細一級固定）仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
-                    % (card_id, key, fixed[-1], widths[(fid, fixed[-1])], limit, val)
-                )
-            else:
-                errors.append(
-                    "%s：%s 在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
-                    % (card_id, key, sizes[-1], widths[(fid, sizes[-1])], limit, val)
-                )
+            worst_li = max(
+                range(len(cur_lines)),
+                key=lambda i: widths.get((fid, i, sizes[-1]), 0.0),
+            )
+            errors.append(
+                "%s：%s 第 %d 行太長，在 %spt 仍超寬（量得 %.3fpt > 上限 %spt），內容：%r"
+                % (card_id, key, worst_li + 1, sizes[-1],
+                   widths.get((fid, worst_li, sizes[-1]), 0.0), limit,
+                   cur_lines[worst_li])
+            )
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
-            chosen = fixed[-1]
+            chosen = sizes[-1]
         selected_sizes[key] = chosen
+        chosen_ws = [widths.get((fid, li, chosen), 0.0) for li in range(len(cur_lines))]
         field_shrink[key] = {
             "base_pt": base, "selected_pt": chosen,
-            "shrunk": (chosen != base) and not is_fixed,
-            "mode": "point", "limit_pt": limit, "measured_width_pt": r3(widths[(fid, chosen)]),
-            "fixed": is_fixed,
+            "shrunk": chosen != base,
+            "mode": "point", "limit_pt": limit,
+            "measured_width_pt": r3(max(chosen_ws) if chosen_ws else 0.0),
+            "line_widths_pt": [r3(x) for x in chosen_ws],
             "candidates": cand,
         }
     if errors:
@@ -3327,7 +3341,6 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
             "layout": name["layout"], "gap_pt": name["gap_pt"],
             "combined_width_pt": name["combined_width_pt"], "candidates": name["candidates"],
             "title_size_pt": name["title_size_pt"], "title_width_pt": name["title_width_pt"],
-            "fixed": False,
         },
         "name_en": {
             "base_pt": 10.0, "selected_pt": name["en_size_pt"],
@@ -3335,14 +3348,12 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
             "limit_pt": COMMITTEE_CONTENT_WIDTH, "measured_width_pt": name["en_width_pt"],
             "layout": name["layout"], "gap_pt": name["gap_pt"],
             "combined_width_pt": name["combined_width_pt"], "candidates": name["candidates"],
-            "fixed": False,
         },
         "qualifications": {
             "base_pt": 6.0, "selected_pt": quals["size_pt"],
-            "shrunk": (quals["size_pt"] != 6.0) and text_size_mode != "compact", "mode": "point",
+            "shrunk": quals["size_pt"] != 6.0, "mode": "point",
             "limit_pt": COMMITTEE_QUALIFICATIONS_MAX_WIDTH, "measured_width_pt": quals["width_pt"],
             "runs_mode": quals["mode"], "fallback": quals["fallback"],
-            "fixed": text_size_mode == "compact",
             "candidates": quals["candidates"],
         },
     }
@@ -3356,7 +3367,6 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
         "area_width_pt": frame["width_pt"],
         "area_height_pt": roles["area_height_pt"],
         "leading_pt": roles["leading_pt"],
-        "fixed": False,
         "overflow_at_sizes_pt": [
             c["size_pt"] for c in cands if c.get("roles_zh_overflow")
         ],
@@ -3405,8 +3415,7 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
         "layout": layout,
         "values": values,
         "meta": meta,
-        "text_size_mode": text_size_mode,
-        "limiting_fields": limiting_from_shrink(field_shrink, text_size_mode),
+        "limiting_fields": limiting_from_shrink(field_shrink),
     }
 
 
@@ -3929,14 +3938,19 @@ def card_manifest_base(row, selection, source_path):
     roles = selection["roles"]
     is_committee = selection.get("card_type") == "committee"
     shrunk_fields = [k for k in FIELD_KEYS if field_shrink.get(k, {}).get("shrunk")]
-    text_size_mode = selection.get("text_size_mode") or TEXT_SIZE_MODE_DEFAULT
-    fixed_fields = [k for k in FIELD_KEYS if field_shrink.get(k, {}).get("fixed")]
+    values = selection["values"]
+    line_text_keys = list(FIELD_KEYS)
+    if "name_title_zh" in values:
+        line_text_keys.append("name_title_zh")
+    line_texts = {}
+    for key in line_text_keys:
+        text = values.get(key) or ""
+        line_texts[key] = text.split("\n") if text else []
     return {
         "card_id": card_id,
         "card_type": "committee" if is_committee else "staff",
-        "text_size_mode": text_size_mode,
-        "fixed_fields": fixed_fields,
         "limiting_fields": selection.get("limiting_fields") or [],
+        "line_texts": line_texts,
         "name_zh": clean(row.get("name_zh")),
         "name_title_zh": selection["meta"].get("name_title_zh", ""),
         "name_title_source": selection["meta"].get("name_title_source", "none"),
@@ -4166,17 +4180,18 @@ def parse_args(argv):
     ap.add_argument("--out", required=True, help="輸出目錄")
     ap.add_argument("--ids", default="", help="只處理指定 card_id，逗號分隔，例：2027-C01,2027-C03,2027-C13（省略＝全部）")
     ap.add_argument("--dry-run", action="store_true", help="只校驗及縮字運算，不輸出卡片檔；寫 manifest／dryrun_report.md")
-    ap.add_argument("--master", default=DEFAULT_MASTER, help="Staff 母版 v3 .vectorcraft（只讀）")
+    ap.add_argument("--master", default=DEFAULT_MASTER, help="Staff 母版 v4 .vectorcraft（只讀）")
     ap.add_argument("--committee-master", default=None,
-                    help="Committee 母版 v1 .vectorcraft（省略＝與 --master 同目錄的 namecard_master_committee.vectorcraft）")
+                    help="Committee 母版 v4 .vectorcraft（省略＝與 --master 同目錄的 namecard_master_committee.vectorcraft）")
     ap.add_argument("--preview-lenient", action="store_true",
                     help="（server 內部用）容許 required 欄位空白，產生 partial preview；不適用 export")
     ap.add_argument("--cli", default=DEFAULT_CLI, help="vectorcraft-cli.exe 路徑")
     ap.add_argument("--naming", choices=["card_id", "committee"], default="card_id",
                     help="檔名：card_id（<card_id>.pdf）或 committee（Committee/<year>/<safe-name> - <year>.pdf）")
     ap.add_argument("--png-width", type=int, default=PNG_DEFAULT_WIDTH, help="PNG 預覽寬度（px，預設 2400）")
-    ap.add_argument("--text-size-mode", choices=list(TEXT_SIZE_MODES), default=TEXT_SIZE_MODE_DEFAULT,
-                    help="文字大小模式：auto＝標準（自動縮字，預設）；compact＝細一級（固定，8 個內文欄）")
+    # Round 26：舊 --text-size-mode 保留一輪 no-op；接受任何值（含已廢除的 compact），不影響輸出。
+    ap.add_argument("--text-size-mode", default="auto",
+                    help="（已廢除，只為舊 client 保留 no-op；任何值都接受且不影響輸出）")
     return ap.parse_args(argv)
 
 
@@ -4297,9 +4312,8 @@ def main(argv=None):
                         entry = {
                             "card_id": cid,
                             "card_type": ctype,
-                            "text_size_mode": base["text_size_mode"],
-                            "fixed_fields": base["fixed_fields"],
                             "limiting_fields": base["limiting_fields"],
+                            "line_texts": base["line_texts"],
                             "name_title_zh": base.get("name_title_zh", ""),
                             "name_title_source": base.get("name_title_source", "none"),
                             **({k: base.get(k) for k in ("name_zh_core", "name_title_size_pt")}
@@ -4345,9 +4359,8 @@ def main(argv=None):
                         entry = {
                             "card_id": cid,
                             "card_type": ctype,
-                            "text_size_mode": base["text_size_mode"],
-                            "fixed_fields": base["fixed_fields"],
                             "limiting_fields": base["limiting_fields"],
+                            "line_texts": base["line_texts"],
                             "name_title_zh": base.get("name_title_zh", ""),
                             "name_title_source": base.get("name_title_source", "none"),
                             **({k: base.get(k) for k in ("name_zh_core", "name_title_size_pt")}
@@ -4395,9 +4408,8 @@ def main(argv=None):
                     cards.append({
                         "card_id": cid,
                         "card_type": ctype,
-                        "text_size_mode": args.text_size_mode,
-                        "fixed_fields": [],
                         "limiting_fields": [],
+                        "line_texts": {k: [] for k in FIELD_KEYS},
                         "name_zh": clean(row.get("name_zh")),
                         "name_en": clean(row.get("name_en")),
                         "source_csv": {"path": input_path, "row": row.get("__csv_row__"),
@@ -4421,7 +4433,6 @@ def main(argv=None):
                 "total": len(cards),
                 "ok": sum(1 for c in cards if c.get("status") == "ok"),
                 "errors": error_count,
-                "text_size_mode": args.text_size_mode,
                 "limiting_fields": [
                     dict(lf, card_id=c.get("card_id"))
                     for c in cards for lf in (c.get("limiting_fields") or [])
@@ -4463,9 +4474,7 @@ def main(argv=None):
                     "naming": args.naming,
                     "png_width": args.png_width,
                     "dry_run": bool(args.dry_run),
-                    "text_size_mode": args.text_size_mode,
                 },
-                "text_size_mode": args.text_size_mode,
                 "summary": summary,
                 "cards": cards,
             }

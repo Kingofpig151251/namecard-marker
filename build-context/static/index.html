@@ -128,6 +128,7 @@
   label{font-size:12.5px;font-weight:600;color:var(--ink-2);display:flex;align-items:center;gap:4px;line-height:1.3}
   .req{color:var(--accent);font-weight:700}
   .hint{margin-left:auto;font-size:11px;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+  .hint.over{color:#B42318}
   .hint-note{margin-top:8px;font-size:11.5px;color:var(--muted);line-height:1.5}
   /* template switch (form panel head) */
   .form-panel .panel-head{gap:8px}
@@ -139,10 +140,6 @@
   .tpl-opt input:checked + .tpl-txt{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(28,25,23,.10)}
   .tpl-opt input:focus-visible + .tpl-txt{outline:2px solid var(--accent);outline-offset:2px}
   .tpl-opt input:disabled + .tpl-txt{opacity:.55;cursor:default}
-  /* text size control */
-  .size-switch{width:100%}
-  .size-switch .tpl-opt{flex:1}
-  .size-switch .tpl-txt{flex:1}
   input[type=text],textarea{
     width:100%;border:1px solid var(--line-strong);border-radius:var(--radius-md);background:#fff;
     padding:8px 10px;font:inherit;font-size:13px;line-height:1.45;color:var(--ink);
@@ -278,14 +275,6 @@
     </div>
     <form class="form-body" id="cardForm" autocomplete="off" novalidate>
       <div class="form-section">
-        <h3>文字大小</h3>
-        <div class="template-switch size-switch" role="radiogroup" aria-label="文字大小（標準或細一級）">
-          <label class="tpl-opt"><input type="radio" name="text_size_mode" id="tsAuto" value="auto" checked><span class="tpl-txt">標準（自動配合）</span></label>
-          <label class="tpl-opt"><input type="radio" name="text_size_mode" id="tsCompact" value="compact"><span class="tpl-txt">細一級（固定）</span></label>
-        </div>
-        <div class="hint-note">揀「標準」會按內容長度自動調整大小；揀「細一級」會固定用細一級字體，放唔落會提你縮短內容或改回「標準」。</div>
-      </div>
-      <div class="form-section">
         <h3>姓名</h3>
         <div class="grid-2">
           <div class="field">
@@ -327,7 +316,7 @@
         <div class="grid-2">
           <div class="field">
             <label for="mobile">手提電話</label>
-            <input type="text" id="mobile" name="mobile" placeholder="+852 9876 5432" maxlength="30">
+            <input type="text" id="mobile" name="mobile" placeholder="+852 9876 5432" maxlength="14">
           </div>
           <div class="field">
             <label for="email">電郵 <span class="req">*</span></label>
@@ -335,11 +324,11 @@
           </div>
           <div class="field">
             <label for="tel">電話</label>
-            <input type="text" id="tel" name="tel" placeholder="+852 2527 1322" maxlength="30">
+            <input type="text" id="tel" name="tel" placeholder="+852 2527 1322" maxlength="14">
           </div>
           <div class="field">
             <label for="fax">傳真</label>
-            <input type="text" id="fax" name="fax" placeholder="+852 2865 1089" maxlength="30">
+            <input type="text" id="fax" name="fax" placeholder="+852 2865 1089" maxlength="14">
           </div>
         </div>
       </div>
@@ -348,22 +337,23 @@
         <h3>辦事處及地址</h3>
         <div class="grid-2">
           <div class="field">
-            <label for="office_zh">辦事處（中文） <span class="req">*</span></label>
-            <input type="text" id="office_zh" name="office_zh" maxlength="40">
+            <label for="office_zh">辦事處（中文） <span class="req">*</span><span class="hint" id="cntOfficeZh">0 行</span></label>
+            <textarea id="office_zh" name="office_zh" rows="2" maxlength="200" aria-describedby="longFieldHint" placeholder="例如：總辦事處"></textarea>
           </div>
           <div class="field">
-            <label for="office_en">辦事處（英文） <span class="req">*</span></label>
-            <input type="text" id="office_en" name="office_en" maxlength="60">
+            <label for="office_en">辦事處（英文） <span class="req">*</span><span class="hint" id="cntOfficeEn">0 行</span></label>
+            <textarea id="office_en" name="office_en" rows="2" maxlength="200" aria-describedby="longFieldHint" placeholder="例如：Head Office"></textarea>
           </div>
           <div class="field full">
-            <label for="address_zh">地址（中文） <span class="req">*</span></label>
-            <input type="text" id="address_zh" name="address_zh" maxlength="120">
+            <label for="address_zh">地址（中文） <span class="req">*</span><span class="hint" id="cntAddressZh">0 行</span></label>
+            <textarea id="address_zh" name="address_zh" rows="2" maxlength="400" aria-describedby="longFieldHint"></textarea>
           </div>
           <div class="field full">
-            <label for="address_en">地址（英文） <span class="req">*</span></label>
-            <input type="text" id="address_en" name="address_en" maxlength="160">
+            <label for="address_en">地址（英文） <span class="req">*</span><span class="hint" id="cntAddressEn">0 行</span></label>
+            <textarea id="address_en" name="address_en" rows="2" maxlength="400" aria-describedby="longFieldHint"></textarea>
           </div>
         </div>
+        <div class="hint-note" id="longFieldHint">辦事處及地址最多各 2 行；需要分行時可按 Enter。行首空白會保留作縮排。</div>
       </div>
     </form>
   </section>
@@ -438,12 +428,18 @@
   var EMPTY_INCOMPLETE = "資料未填妥或有誤，請先修正上方提示";
   var EMPTY_ERROR = "未能顯示預覽：請先修正上方標示的問題";
   var CARD_TYPE = "staff";
-  var TEXT_SIZE_MODE = "auto";
   var NEWLINE_MSG = "呢一欄只可以填一行，請將內容合併成一行。";
   var FIELD_LABELS = {
     name_zh:"中文姓名", name_en:"英文姓名", name_title_zh:"稱謂", qualifications:"學歷／資格", roles_zh:"職銜",
     office_zh:"辦事處（中文）", office_en:"辦事處（英文）", address_zh:"地址（中文）", address_en:"地址（英文）",
     tel:"電話", fax:"傳真", mobile:"手提電話", email:"電郵", website:"網站"
+  };
+  var MULTILINE_FIELDS = {
+    roles_zh:{max:3, hint:"職銜每行一項，最多 3 行。"},
+    office_zh:{max:2, hint:"辦事處（中文）最多 2 行。"},
+    office_en:{max:2, hint:"辦事處（英文）最多 2 行。"},
+    address_zh:{max:2, hint:"地址（中文）最多 2 行。"},
+    address_en:{max:2, hint:"地址（英文）最多 2 行。"}
   };
   var limitFields = [];
   var limitBlocking = false;
@@ -452,7 +448,19 @@
 
   function $(id){ return document.getElementById(id); }
   function val(id){ var el = $(id); return el ? el.value.trim() : ""; }
-  function lines(s){ return String(s||"").replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n").map(function(x){return x.trim();}).filter(Boolean); }
+  function rawVal(id){ var el = $(id); return el ? String(el.value || "") : ""; }
+  function textLines(s){
+    var arr = String(s||"").replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");
+    while (arr.length && !String(arr[0]).trim()) arr.shift();
+    while (arr.length && !String(arr[arr.length - 1]).trim()) arr.pop();
+    return arr;
+  }
+  function rolesLines(s){
+    return String(s||"").replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n").map(function(x){return x.trim();}).filter(Boolean);
+  }
+  function hasLeadingSpace(s){
+    return /^(?:[ \u3000])/.test(String(s || ""));
+  }
   function setEmpty(text){
     var el = $("emptyText");
     if (el) el.textContent = text || EMPTY_DEFAULT;
@@ -468,19 +476,20 @@
   }
   function collect(){
     var v = {};
-    SHARED_FIELDS.forEach(function(f){ v[f] = val(f); });
-    v.roles_zh = val("roles_zh");
+    SHARED_FIELDS.forEach(function(f){
+      if (MULTILINE_FIELDS[f]) v[f] = rawVal(f); else v[f] = val(f);
+    });
+    v.roles_zh = rawVal("roles_zh");
     return v;
   }
   function payload(){
     var v = collect();
     v.card_type = CARD_TYPE;
-    v.text_size_mode = TEXT_SIZE_MODE;
     return v;
   }
   function hasNewline(s){ return /[\r\n]/.test(String(s || "")); }
   function hasPreviewContent(v){
-    return ["name_zh","name_en","qualifications","roles_zh","email","mobile"].some(function(k){ return !!v[k]; });
+    return ["name_zh","name_en","qualifications","roles_zh","email","mobile"].some(function(k){ return !!String(v[k] || "").trim(); });
   }
   function cleanErrorText(s){
     var t = String(typeof s === "string" ? s : (s && s.msg) || "").replace(/\s+/g, " ").trim();
@@ -547,33 +556,54 @@
     syncMessages();
   }
   function autoSize(){
-    ["roles_zh"].forEach(function(id){
+    ["roles_zh","office_zh","office_en","address_zh","address_en"].forEach(function(id){
       var el = $(id); if (!el || el.hidden) return;
       el.style.height = "auto";
-      el.style.height = Math.max(62, Math.min(el.scrollHeight + 2, 148)) + "px";
+      var minH = (id === "roles_zh") ? 62 : 56;
+      el.style.height = Math.max(minH, Math.min(el.scrollHeight + 2, 148)) + "px";
     });
   }
   function updateCounts(){
-    var n = lines(val("roles_zh")).length;
-    var cz = $("cntZh");
-    if (cz) cz.textContent = n + " 行";
+    function setCnt(id, n, max){
+      var el = $(id); if (!el) return;
+      el.textContent = n + " 行";
+      el.classList.toggle("over", n > max);
+    }
+    var n = rolesLines(val("roles_zh")).length;
+    setCnt("cntZh", n, 3);
+    setCnt("cntOfficeZh", textLines(rawVal("office_zh")).length, 2);
+    setCnt("cntOfficeEn", textLines(rawVal("office_en")).length, 2);
+    setCnt("cntAddressZh", textLines(rawVal("address_zh")).length, 2);
+    setCnt("cntAddressEn", textLines(rawVal("address_en")).length, 2);
   }
   function validateClient(v){
     var errs = [];
     SHARED_FIELDS.forEach(function(f){
       var el = $(f);
-      if (el && hasNewline(el.value)) errs.push({field:f, msg:NEWLINE_MSG, live:true});
+      if (!el) return;
+      if (!MULTILINE_FIELDS[f] && hasNewline(el.value)){
+        errs.push({field:f, msg:NEWLINE_MSG, live:true});
+      }
     });
     Object.keys(REQUIRED).forEach(function(f){
-      if (!v[f]) errs.push({field:f, msg:REQUIRED[f] + "為必填，請填寫。", live:false});
+      var has = MULTILINE_FIELDS[f] ? !!String(v[f] || "").replace(/[\r\n\s\u3000]/g, "") : !!String(v[f] || "").trim();
+      if (!has) errs.push({field:f, msg:REQUIRED[f] + "為必填，請填寫。", live:false});
     });
-    var roleLines = lines(v.roles_zh);
+    var roleLines = rolesLines(String(v.roles_zh || ""));
     if (!roleLines.length){
       errs.push({field:"roles_zh", msg:"職銜為必填，請填寫。", live:false});
     } else if (roleLines.length > 3){
       errs.push({field:"roles_zh", msg:"職銜最多 3 行，請減少行數。", live:true});
     }
-    if (v.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email)) errs.push({field:"email", msg:"電郵格式不正確，請檢查（例如 name@example.org）。", live:true});
+    ["office_zh","office_en","address_zh","address_en"].forEach(function(f){
+      var arr = textLines(String(v[f] || ""));
+      if (arr.some(function(x){ return !String(x).trim(); })){
+        errs.push({field:f, msg:"請刪去多餘嘅空行。", live:true});
+      } else if (arr.length > 2){
+        errs.push({field:f, msg:FIELD_LABELS[f] + "最多 2 行，請減少行數。", live:true});
+      }
+    });
+    if (v.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(v.email).trim())) errs.push({field:"email", msg:"電郵格式不正確，請檢查（例如 name@example.org）。", live:true});
     return errs;
   }
   function markStale(on){
@@ -620,7 +650,6 @@
         s.className = "chip"; s.textContent = text; box.appendChild(s);
       }
       if (summary.name_layout === "two_line_fallback") add("英文姓名已移到第二行");
-      if (summary.text_size_mode === "compact") add("文字大小：細一級（固定）");
       if (summary.fields_shrunk && summary.fields_shrunk.length) add("字體已縮小：" + summary.fields_shrunk.join("、"));
       (summary.limiting_fields || []).forEach(function(lf){
         var key = (lf && (lf.field || lf.field_id)) || "";
@@ -629,7 +658,7 @@
         var sev = String((lf && lf.severity) || "").toLowerCase();
         if (sev !== "warn" && sev !== "warning") limitBlocking = true;
         var label = FIELD_LABELS[key] || key;
-        add(label + "內容太長，未能放入名卡；請縮短內容" + (TEXT_SIZE_MODE === "compact" ? "或改回「標準」" : "") + "。");
+        add(label + "已用最細字級，請考慮縮短內容。");
       });
       (summary.exceptions || []).forEach(function(ex){
         if (ex.type === "name_two_line_fallback") return;
@@ -654,7 +683,7 @@
     }
     if (p && !exporting) p.disabled = true;
     if (v && !exporting) v.disabled = true;
-    showExportNote(true, "未能下載：有欄位內容太長，未能放入名卡。請按上方提示縮短內容或改回「標準」。");
+    showExportNote(true, "未能下載：有欄位內容太長，未能放入名卡。請按上方提示縮短內容。");
     if (lbl !== lastLimitFocusKey){
       lastLimitFocusKey = lbl;
       var first = $(limitFields[0]);
@@ -668,25 +697,6 @@
       var t = $("exportNote").textContent || "";
       if (/內容太長/.test(t)) showExportNote(false);
     }
-  }
-  function updateTextSizeUI(){
-    var a = $("tsAuto"), c = $("tsCompact");
-    if (a) a.checked = TEXT_SIZE_MODE === "auto";
-    if (c) c.checked = TEXT_SIZE_MODE === "compact";
-  }
-  function setTextSizeMode(mode){
-    if (mode !== "auto" && mode !== "compact") mode = "auto";
-    if (mode === TEXT_SIZE_MODE) return;
-    TEXT_SIZE_MODE = mode;
-    updateTextSizeUI();
-    limitFields = []; limitBlocking = false; lastLimitFocusKey = "";
-    showErrors([]);
-    showExportNote(false);
-    var p = $("exportBtn"), v = $("vcBtn");
-    if (p && !exporting) p.disabled = false;
-    if (v && !exporting) v.disabled = false;
-    announce(mode === "compact" ? "文字大小：細一級（固定）" : "文字大小：標準（自動配合）");
-    schedulePreview(0);
   }
   function baseFitWidth(){
     var st = $("stage");
@@ -985,7 +995,7 @@
     });
   }
   function markLiveInvalid(liveErrs){
-    ["email","roles_zh"].forEach(function(f){
+    SHARED_FIELDS.concat(["roles_zh"]).forEach(function(f){
       var el = $(f); if (!el) return;
       if (liveErrs.some(function(e){ return e.field === f; })) el.classList.add("invalid");
       else el.classList.remove("invalid");
@@ -1004,7 +1014,7 @@
   function exportFile(kind){
     if (exporting) return;
     if (limitBlocking){
-      showExportNote(true, "未能下載：有欄位內容太長，未能放入名卡。請按上方提示縮短內容或改回「標準」。");
+      showExportNote(true, "未能下載：有欄位內容太長，未能放入名卡。請按上方提示縮短內容。");
       announce("未能下載：請先修正內容太長的欄位。");
       var lf = $(limitFields[0]);
       if (lf) { try { lf.focus(); } catch(e){} }
@@ -1089,8 +1099,6 @@
   function resetForm(){
     SHARED_FIELDS.forEach(function(f){ var el = $(f); if (el){ el.value = ""; el.classList.remove("invalid"); } });
     ["roles_zh"].forEach(function(id){ var el = $(id); if (el){ el.value = ""; el.classList.remove("invalid"); } });
-    TEXT_SIZE_MODE = "auto";
-    updateTextSizeUI();
     clearAllInvalid();
     updateCounts();
     showErrors([]);
@@ -1135,6 +1143,7 @@
       var el = $(f); if (!el) return;
       el.addEventListener("input", function(){
         el.classList.remove("invalid");
+        if (MULTILINE_FIELDS[f]){ updateCounts(); autoSize(); }
         schedulePreview();
       });
     });
@@ -1154,11 +1163,8 @@
       var el = $(id); if (!el) return;
       el.addEventListener("change", function(){ if (el.checked) setCardType(el.value); });
     });
-    ["tsAuto", "tsCompact"].forEach(function(id){
-      var el = $(id); if (!el) return;
-      el.addEventListener("change", function(){ if (el.checked) setTextSizeMode(el.value); });
-    });
     SHARED_FIELDS.forEach(function(f){
+      if (MULTILINE_FIELDS[f]) return;
       var el = $(f); if (!el) return;
       el.addEventListener("paste", function(ev){
         var cd = ev.clipboardData || window.clipboardData;
@@ -1211,7 +1217,6 @@
     $("stage").addEventListener("pointerleave", endDrag);
     window.addEventListener("resize", function(){ if (hasPreview) applyZoom(); });
     updateZoomUI();
-    updateTextSizeUI();
     autoSize();
     updateCounts();
     fetch("/api/defaults").then(function(r){ return r.json(); }).then(function(d){

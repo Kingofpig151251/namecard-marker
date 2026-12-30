@@ -52,11 +52,21 @@ CSV_COLUMNS = [
     "qr_url", "notes",
 ]
 
-# Round 25：只有「職銜」可以每行一項；以下欄位一律單行，收到換行即擋。
+# Round 26：四長欄可手動換行（1–2 行）；職銜 1–3 行。其餘一律單行，收到換行即擋。
+MULTILINE_FIELDS = {
+    "roles_zh": 3,
+    "office_zh": 2,
+    "office_en": 2,
+    "address_zh": 2,
+    "address_en": 2,
+}
 SINGLE_LINE_FIELDS = (
-    "name_zh", "name_en", "qualifications",
-    "office_zh", "office_en", "address_zh", "address_en",
+    "name_zh", "name_title_zh", "name_en", "qualifications",
     "tel", "fax", "mobile", "email",
+)
+_ZERO_WIDTH_CONTROL_RE = re.compile(
+    "[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f"
+    "\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]"
 )
 
 DEFAULTS = {
@@ -88,13 +98,42 @@ def clean(v):
     return str(v or "").strip()
 
 
-def split_lines(v):
+def normalize_text(v):
+    """Round 26 空白正規化：Tab→1 半形、NBSP→半形、移除零寬／控制字元。"""
     s = str(v or "").replace("\r\n", "\n").replace("\r", "\n")
-    return [ln.strip() for ln in s.split("\n") if ln.strip()]
+    s = s.replace("\t", " ").replace("\u00a0", " ")
+    return _ZERO_WIDTH_CONTROL_RE.sub("", s)
+
+
+def normalize_single(v):
+    return normalize_text(v).strip()
+
+
+def normalize_multiline(v, field):
+    """回傳行清單；頭尾空行去除，段中空行保留由驗證擋。
+
+    四長欄保留行首（ASCII 空格及 U+3000）作縮排、只 trim 行尾；
+    roles 逐行 trim。U+3000 行內保留。
+    """
+    s = normalize_text(v)
+    lines = s.split("\n")
+    if field == "roles_zh":
+        lines = [ln.strip() for ln in lines]
+    else:
+        lines = [ln.rstrip() for ln in lines]
+    while lines and not lines[0]:
+        lines.pop(0)
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+def split_lines(v):
+    return normalize_multiline(v, "roles_zh")
 
 
 def normalize_phone(v):
-    v = clean(v)
+    v = normalize_single(v)
     if not v:
         return ""
     digits = "".join(ch for ch in v if ch.isdigit())
@@ -123,7 +162,8 @@ def build_row(fields, preview_lenient=False):
         bad_types.append("稱謂只可輸入文字，請重新輸入。")
     if bad_types:
         raise ValidationError(bad_types)
-    name_title_zh = clean(fields.get("name_title_zh", "")) if isinstance(fields.get("name_title_zh", ""), str) else ""
+    raw_title = fields.get("name_title_zh", "")
+    name_title_zh = normalize_single(raw_title)
     if len(name_title_zh) > 20:
         raise ValidationError(["稱謂最多 20 個字，請縮短。"])
     raw_card_type = fields.get("card_type", "staff")
@@ -134,28 +174,43 @@ def build_row(fields, preview_lenient=False):
     card_type = clean(raw_card_type) or "staff"
     if card_type not in ("staff", "committee"):
         raise ValidationError(["名卡版本只可選擇「員工版」或「委員版」。"])
+    # Round 26：不再有「細一級」；舊分頁送 compact 靜默當 auto，其他非法值 422。
     raw_size_mode = fields.get("text_size_mode", "auto")
     if raw_size_mode is None:
         raw_size_mode = "auto"
     if not isinstance(raw_size_mode, str):
         raise ValidationError(["文字大小選項不正確，請重新選擇。"])
     text_size_mode = clean(raw_size_mode) or "auto"
-    if text_size_mode not in ("auto", "compact"):
+    if text_size_mode == "compact":
+        text_size_mode = "auto"
+    if text_size_mode != "auto":
         raise ValidationError(["文字大小選項不正確，請重新選擇。"])
-    out = {"name_title_zh": name_title_zh, "text_size_mode": text_size_mode}
-    for k in ("name_zh", "name_en", "qualifications", "office_zh", "office_en", "address_zh", "address_en", "email"):
-        out[k] = clean(fields.get(k))
+
+    out = {"name_title_zh": name_title_zh}
+    for k in ("name_zh", "name_en", "qualifications", "email"):
+        out[k] = normalize_single(fields.get(k))
     for k in ("tel", "fax", "mobile"):
         out[k] = normalize_phone(fields.get(k))
+
+    # Round 26：四長欄 1–2 行；保留行首縮排（ASCII 空格／U+3000），只 trim 行尾。
+    open_lines = {}
+    for k in ("office_zh", "office_en", "address_zh", "address_en"):
+        lines = normalize_multiline(fields.get(k), k)
+        open_lines[k] = lines
+        out[k] = "\n".join(lines)
+
     # Round 16：職銜不再分中英文 — 單一「職銜」text 欄（roles_text 或 roles_zh 單欄）。
     # 向後兼容：舊 roles_zh + roles_en 兩欄 payload 仍接受，逐行 pair 合并成單一 block。
-    zh = split_lines(fields.get("roles_zh"))
-    en = split_lines(fields.get("roles_en"))
+    zh = normalize_multiline(fields.get("roles_zh"), "roles_zh")
+    en = normalize_multiline(fields.get("roles_en"), "roles_zh")
     roles_text_raw = fields.get("roles_text") if isinstance(fields.get("roles_text"), str) else None
+    roles_text_lines = (
+        normalize_multiline(roles_text_raw, "roles_zh") if roles_text_raw is not None else None
+    )
     legacy_mode = False
     legacy_pair_mismatch = False
     if roles_text_raw is not None:
-        lines = split_lines(roles_text_raw)
+        lines = roles_text_lines
     elif zh and en:
         legacy_mode = True
         if len(zh) != len(en):
@@ -186,14 +241,39 @@ def build_row(fields, preview_lenient=False):
     elif not lines:
         if not preview_lenient:
             errors.append("職銜為必填，請填寫。")
-    elif len(lines) > 3:
+    elif len(lines) > MULTILINE_FIELDS["roles_zh"]:
         errors.append("職銜最多 3 行，請減少行數。")
-    # Round 25：只有「職銜」可手動換行；其餘單行欄一收到換行即擋（友善文案）。
-    for k in SINGLE_LINE_FIELDS:
-        if k in fields and isinstance(fields[k], str) and ("\n" in fields[k] or "\r" in fields[k]):
-            msg = f"{FIELD_LABELS[k]}：呢一欄只可以填一行，請將內容合併成一行。"
+
+    # 段中純空白行（頭尾空行已由 normalize 去掉）。
+    role_sources = [zh, en] + ([roles_text_lines] if roles_text_lines is not None else [])
+    role_blank = any(any(not ln for ln in src) for src in role_sources)
+    if role_blank:
+        if "請刪去多餘嘅空行。" not in errors:
+            errors.append("請刪去多餘嘅空行。")
+    for src in role_sources:
+        if len(src) > MULTILINE_FIELDS["roles_zh"] and "職銜最多 3 行，請減少行數。" not in errors:
+            errors.append("職銜最多 3 行，請減少行數。")
+
+    for k, field_lines in open_lines.items():
+        if any(not ln for ln in field_lines):
+            if "請刪去多餘嘅空行。" not in errors:
+                errors.append("請刪去多餘嘅空行。")
+        if len(field_lines) > MULTILINE_FIELDS[k]:
+            msg = f"{FIELD_LABELS[k]}最多 2 行，請減少行數。"
             if msg not in errors:
                 errors.append(msg)
+
+    # Round 26：單行欄見換行即擋（含稱謂，友善文案）。
+    for k in SINGLE_LINE_FIELDS:
+        raw = fields.get(k)
+        if not isinstance(raw, str) or ("\n" not in raw and "\r" not in raw):
+            continue
+        if k == "name_title_zh":
+            msg = "稱謂不可分行，請輸入一行文字。"
+        else:
+            msg = f"{FIELD_LABELS[k]}：呢一欄只可以填一行，請將內容合併成一行。"
+        if msg not in errors:
+            errors.append(msg)
     if errors:
         raise ValidationError(errors)
 
@@ -277,6 +357,23 @@ def _friendly_error_messages(text):
 
     if re.search(r"\bname_title_zh\b", t, re.I) and "換行" in t:
         add("稱謂不可分行，請輸入一行文字。")
+    # Round 26：四長欄行數上限／空白行／逐行超寬文案。
+    for field in ("office_zh", "office_en", "address_zh", "address_en"):
+        if re.search(r"\b" + field + r"\s+行數\s+\d+\s*超過上限", t, re.I):
+            add(f"{FIELD_LABELS[field]}最多 2 行，請減少行數。")
+    if re.search(
+        r"\b(?:roles(?:_zh|_en)?|office_zh|office_en|address_zh|address_en)\b\s*含空白行",
+        t, re.I,
+    ):
+        add("請刪去多餘嘅空行。")
+    overflow_words = ("超寬", "overflow", "超出", "太長", "唔 fit", "不 fit")
+    line_too_long_fields = set()
+    for field in ("office_zh", "office_en", "address_zh", "address_en"):
+        if re.search(r"\b" + field + r"\b", t, re.I) and any(k in t for k in overflow_words) and (
+            "行太長" in t or re.search(r"第\s*\d+\s*行", t)
+        ):
+            add(f"{FIELD_LABELS[field]}有行太長，放唔落名卡；請縮短太長嘅一行。")
+            line_too_long_fields.add(field)
     # Required / newline / basic format errors per known field.
     for field, label in FIELD_LABELS.items():
         if not re.search(r"(?<![a-z_])" + re.escape(field) + r"(?![a-z_])", t, re.I):
@@ -302,7 +399,6 @@ def _friendly_error_messages(text):
         add("職銜太長，未能放入名卡；請縮短職銜或減少行數（最多 3 行）。")
 
     # Field-specific overflow / too-long messages.
-    overflow_words = ("超寬", "overflow", "超出", "太長", "唔 fit", "不 fit")
     if re.search(r"\bname_zh\b|中文姓名", t, re.I) and any(k in t for k in overflow_words):
         add("中文姓名太長，未能放入名卡；請縮短姓名。")
     if re.search(r"\bname_en\b|英文姓名", t, re.I) and any(k in t for k in overflow_words):
@@ -316,6 +412,8 @@ def _friendly_error_messages(text):
     if re.search(r"\bmobile\b", t, re.I) and any(k in t for k in overflow_words):
         add("手提電話太長，未能放入名卡；請檢查號碼。")
     for field in ("office_zh", "office_en", "address_zh", "address_en"):
+        if field in line_too_long_fields:
+            continue
         if re.search(r"\b" + field + r"\b", t, re.I) and any(k in t for k in overflow_words):
             add(f"{FIELD_LABELS[field]}太長，未能放入名卡；請縮短內容。")
     if re.search(r"\bqr_url\b", t, re.I):
@@ -324,26 +422,6 @@ def _friendly_error_messages(text):
     if not msgs:
         add(GENERIC_GEN_ERROR)
     return msgs
-
-
-def _compact_error_messages(text):
-    """Round 25：揀「細一級（固定）」後內容仍太長嘅專屬文案。"""
-    if "細一級固定" not in str(text or ""):
-        return []
-    out = []
-    overflow_words = ("超寬", "overflow", "超出", "太長", "唔 fit", "不 fit")
-    t = str(text or "")
-    if "qualifications" in t or "學歷" in t:
-        out.append("已選「細一級」，但學歷／資格內容太長，未能放入名卡；請縮短內容或改回「標準」。")
-    if re.search(r"tel\s*[／/]\s*fax", t, re.I):
-        out.append("已選「細一級」，但電話／傳真內容太長，未能放入同一行；請縮短內容或改回「標準」。")
-    for field in ("office_zh", "office_en", "address_zh", "address_en"):
-        if re.search(r"\b" + field + r"\b", t, re.I) and any(k in t for k in overflow_words):
-            out.append(f"已選「細一級」，但{FIELD_LABELS[field]}內容太長，未能放入名卡；請縮短內容或改回「標準」。")
-    for field in ("mobile", "email"):
-        if re.search(r"\b" + field + r"\b", t, re.I) and any(k in t for k in overflow_words):
-            out.append(f"已選「細一級」，但{FIELD_LABELS[field]}內容太長，未能放入名卡；請縮短內容或改回「標準」。")
-    return out
 
 
 def extract_error_messages(text):
@@ -370,14 +448,6 @@ def extract_error_messages(text):
 
     messages = []
     for t in raws:
-        compat = _compact_error_messages(t)
-        if compat:
-            for m in compat:
-                if _FORBIDDEN_ERROR_RE.search(m):
-                    m = GENERIC_GEN_ERROR
-                if m not in messages:
-                    messages.append(m)
-            continue
         for m in _friendly_error_messages(t):
             if _FORBIDDEN_ERROR_RE.search(m):
                 m = GENERIC_GEN_ERROR
@@ -418,7 +488,7 @@ def summarize_card(card):
             "mode": str(lf.get("mode") or ""),
             "severity": str(lf.get("severity") or "warn"),
         }
-        for k in ("reason", "text_size_mode", "measured_pt", "limit_pt", "selected_pt"):
+        for k in ("reason", "measured_pt", "limit_pt", "selected_pt", "line"):
             if lf.get(k) is not None:
                 item[k] = lf.get(k)
         limiting.append(item)
@@ -428,8 +498,6 @@ def summarize_card(card):
         "fields_shrunk": shrunk,
         "exceptions": exceptions,
         "warnings": [],
-        "text_size_mode": card.get("text_size_mode") or "auto",
-        "fixed_fields": [str(x) for x in (card.get("fixed_fields") or [])],
         "limiting_fields": limiting,
     }
 
@@ -454,8 +522,6 @@ def run_generator(fields, want_pdf=False, want_vectorcraft=False, png_width=1400
         ]
         if preview_lenient:
             cmd.append("--preview-lenient")
-        if norm.get("text_size_mode") == "compact":
-            cmd.extend(["--text-size-mode", "compact"])
         env = os.environ.copy()
         if os.path.isdir("/root"):
             env.setdefault("HOME", "/root")
@@ -488,14 +554,6 @@ def run_generator(fields, want_pdf=False, want_vectorcraft=False, png_width=1400
                     raw_msgs.append(str(x))
             friendly = []
             for raw_msg in raw_msgs:
-                compat = _compact_error_messages(raw_msg)
-                if compat:
-                    for m in compat:
-                        if _FORBIDDEN_ERROR_RE.search(m):
-                            m = GENERIC_GEN_ERROR
-                        if m not in friendly:
-                            friendly.append(m)
-                    continue
                 for m in _friendly_error_messages(raw_msg):
                     if _FORBIDDEN_ERROR_RE.search(m):
                         m = GENERIC_GEN_ERROR
