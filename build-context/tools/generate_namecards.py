@@ -3,16 +3,13 @@
 """
 SideBySide 名卡自動生成器（S3 Automation）
 
-版本：v3.4（2026-12-30）——對應母版 v4（Round 26）＋Round 27 背面動態垂直流：
-      13 個可變 placeholder（FIELD_*）＋3 個固定文字
-      （STATIC_website／STATIC_org_name_zh／STATIC_org_name_en）。
+版本：v3.3（2026-12-28）——對應母版 v4（Round 26）：13 個可變 placeholder（FIELD_*）＋
+      3 個固定文字（STATIC_website／STATIC_org_name_zh／STATIC_org_name_en）。
       v4 佈局：姓名同一行動態 x（超出 fallback 兩行）、職銜中英垂直排列
       （超限兩欄 fallback）、tel/fax 同行 pipe、office_en／address_en 面積文字、
       qualifications 中英混合 run；Round 26 起 office_zh／office_en／
       address_zh／address_en 可用手動換行（最多 2 行，逐行量度、整欄同一字級），
-      roles_zh 最多 3 行；Round 27 起背面四長欄按實際行數動態佔位（單行唔留空行），
-      tel/fax 跟住上移；STATIC_org_name 頁腳保持母版原位；所有 fallback 選項寫入
-      manifest layout／exceptions。
+      roles_zh 最多 3 行；所有 fallback 選項寫入 manifest layout／exceptions。
       CSV 的 website／org_name_zh／org_name_en 一律忽略（unused／fixed），
       生成器唔會再由 CSV 覆蓋或改動 3 個 STATIC_* 物件。
 
@@ -43,7 +40,7 @@ import unicodedata
 from datetime import datetime
 
 GENERATOR_NAME = "generate_namecards.py"
-GENERATOR_VERSION = "3.4"
+GENERATOR_VERSION = "3.3"
 GENERATOR_MASTER_VERSION = "v4 (staff) + committee-v4"  # 13 可變 placeholder + 3 固定 STATIC_* 文字
 
 DEFAULT_MASTER = r"D:\Name Card\_Workflow\master\namecard_master.vectorcraft"
@@ -142,19 +139,6 @@ ADDRESS_EN_TOP = 79.206
 ADDRESS_EN_WIDTH = 165.0
 AREA_MAX_LINES = 2
 AREA_LADDER = [7.0, 6.5, 6.0, 5.5]
-
-# Round 27（2026-12-30）：背面動態垂直流。四長欄按實際行數佔位；單行唔再留空行。
-# 下列 gap 由 v4「四欄全 2 行 @7pt」版面反推，確保最壞情況位置與 v4 完全一致：
-#   office_zh last baseline + 3.506 = office_en top
-#   office_en last baseline + 11.9 = address_zh baseline
-#   address_zh last baseline + 3.606 = address_en top
-#   address_en last baseline + 11.0 = tel/fax baseline
-# 後面嘅 tel/fax 跟實際行數上移；靜態 org_name 頁腳唔郁。
-OFFICE_ZH_TO_EN_GAP = 3.506
-OFFICE_EN_TO_ADDRESS_ZH_GAP = 11.9
-ADDRESS_ZH_TO_EN_GAP = 3.606
-ADDRESS_EN_TO_TEL_GAP = 11.0
-AREA_FIRST_BASELINE_FACTOR = 1900.0 / 2048.0
 
 # ---------------------------------------------------------------------------
 # Committee 母版版面常數（Round 18，2026-12-22：除「稱謂」＋「職銜」外，
@@ -1969,31 +1953,20 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
             "area_text0:%s" % fid)
         for s in cand_sizes:
             lead = leading_14(s)
-            h1 = lead
-            h2 = round(AREA_MAX_LINES * lead, 2)
+            h = round(AREA_MAX_LINES * lead, 2)
             add({"command": "text.setStyle", "params": {
                 "id": ids[fid], "size": s, "leading": lead,
             }}, "area_style:%s:%s" % (fid, s))
-            # Round 27：先用 1 行高度試，判斷實際會唔會自動折行到 2 行。
             add({"command": "text.areaOptions", "params": {
-                "id": ids[fid], "width": width, "height": h1,
-            }}, "area_opt1:%s:%s" % (fid, s))
-            add({"command": "text.setText", "params": {"id": ids[fid], "text": val}},
-                "area_text1:%s:%s" % (fid, s))
-            add({"command": "text.areaOptions", "params": {
-                "id": ids[fid], "width": width, "height": h2,
+                "id": ids[fid], "width": width, "height": h,
             }}, "area_opt:%s:%s" % (fid, s))
             add({"command": "text.setText", "params": {"id": ids[fid], "text": val}},
                 "area_text:%s:%s" % (fid, s))
     results = run_probe(cli, master_ctx, card_id, cmds, labels)
 
     area_ov = {}
-    area_ov1 = {}
     for res, lab in zip(results, labels):
-        if lab.startswith("area_text1:"):
-            _, fid, s = lab.split(":")
-            area_ov1[(fid, float(s))] = overflow_ids(res)
-        elif lab.startswith("area_text:"):
+        if lab.startswith("area_text:"):
             _, fid, s = lab.split(":")
             area_ov[(fid, float(s))] = overflow_ids(res)
 
@@ -2011,14 +1984,12 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
             lead = leading_14(s)
             h = round(AREA_MAX_LINES * lead, 2)
             ov = area_ov.get((fid, s))
-            ov1 = area_ov1.get((fid, s))
-            if ov is None or ov1 is None:
+            if ov is None:
                 raise GenerationError("%s：量度唔到 %s 於 %spt 的 overflow" % (card_id, key, s))
             fits = not ov
             cand.append({
                 "size_pt": s, "leading_pt": lead,
                 "area_width_pt": width, "area_height_pt": h,
-                "one_line_fits": not ov1,
                 "overflow": ov, "fits": fits,
             })
             if fits and chosen is None:
@@ -2032,15 +2003,12 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
             details.append("%s 候選：" % key + json.dumps(cand, ensure_ascii=False))
             chosen = sizes[-1]
         lead = leading_14(chosen)
-        # Round 27：實際行數（1 或 2）；框高 = 行數 × leading，唔再固定 2 行。
-        n_lines = 1 if not area_ov1.get((fid, chosen)) else AREA_MAX_LINES
-        h = round(n_lines * lead, 2)
+        h = round(AREA_MAX_LINES * lead, 2)
         selected_sizes[key] = chosen
         field_shrink[key] = {
             "base_pt": base, "selected_pt": chosen,
             "shrunk": chosen != base,
             "mode": "area", "limit_pt": width, "max_lines": AREA_MAX_LINES,
-            "lines": n_lines,
             "area_width_pt": width, "area_height_pt": h,
             "overflow_at_sizes_pt": [c["size_pt"] for c in cand if c["overflow"]],
             "candidates": cand,
@@ -2048,7 +2016,7 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
         areas_info[key] = {
             "size_pt": chosen, "leading_pt": lead,
             "area_width_pt": width, "area_height_pt": h,
-            "max_lines": AREA_MAX_LINES, "lines": n_lines,
+            "max_lines": AREA_MAX_LINES,
             "frame": {
                 "x_pt": r3(left),
                 "top_pt": r3(area_tops[fid]),
@@ -2063,50 +2031,6 @@ def probe_areas(cli, master_ctx, values, card_id, left=CONTENT_LEFT, area_tops=N
         "selected_sizes": selected_sizes,
         "field_shrink": field_shrink,
         "areas": areas_info,
-    }
-
-
-def compute_back_positions(values, field_sizes, areas_info):
-    """Round 27：背面四長欄按實際行數動態垂直流（baseline／top 皆 card-local pt）。
-
-    四欄全 2 行 @7pt 時與 v4 常數完全一致（office_en top 37.606、address_zh 65.8、
-    address_en top 79.206、tel/fax 106.5）；單行時後面欄位按少咗嘅 leading 上移。
-    org_name 頁腳（STATIC_*）保持母版原位。
-    """
-    def _nlines(v):
-        return max(1, len([ln for ln in str(v or "").split("\n")]))
-
-    n_oz = _nlines(values.get("office_zh"))
-    n_az = _nlines(values.get("address_zh"))
-    n_oe = int(areas_info["office_en"].get("lines", 1))
-    n_ae = int(areas_info["address_en"].get("lines", 1))
-    l_oz = leading_14(field_sizes["office_zh"])
-    l_az = leading_14(field_sizes["address_zh"])
-    l_oe = leading_14(field_sizes["office_en"])
-    l_ae = leading_14(field_sizes["address_en"])
-    asc_oe = field_sizes["office_en"] * AREA_FIRST_BASELINE_FACTOR
-    asc_ae = field_sizes["address_en"] * AREA_FIRST_BASELINE_FACTOR
-
-    office_en_top = r3(OFFICE_ZH_BASELINE + (n_oz - 1) * l_oz + OFFICE_ZH_TO_EN_GAP)
-    address_zh_base = r3(
-        office_en_top + asc_oe + (n_oe - 1) * l_oe + OFFICE_EN_TO_ADDRESS_ZH_GAP
-    )
-    address_en_top = r3(
-        address_zh_base + (n_az - 1) * l_az + ADDRESS_ZH_TO_EN_GAP
-    )
-    tel_fax_base = r3(
-        address_en_top + asc_ae + (n_ae - 1) * l_ae + ADDRESS_EN_TO_TEL_GAP
-    )
-    return {
-        "office_zh_baseline": r3(OFFICE_ZH_BASELINE),
-        "office_en_top": office_en_top,
-        "address_zh_baseline": address_zh_base,
-        "address_en_top": address_en_top,
-        "tel_fax_baseline": tel_fax_base,
-        "lines": {
-            "office_zh": n_oz, "office_en": n_oe,
-            "address_zh": n_az, "address_en": n_ae,
-        },
     }
 
 
@@ -2292,12 +2216,6 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
     selected_sizes.update(tel_fax["selected_sizes"])
     selected_sizes.update(areas["selected_sizes"])
 
-    # Round 27：按實際行數計背面動態位置（四欄全 2 行 @7pt 時＝v4 原位）。
-    back_positions = compute_back_positions(values, selected_sizes, areas["areas"])
-    areas["areas"]["office_en"]["frame"]["top_pt"] = back_positions["office_en_top"]
-    areas["areas"]["address_en"]["frame"]["top_pt"] = back_positions["address_en_top"]
-    tel_fax["contact"]["tel_fax_baseline_pt"] = back_positions["tel_fax_baseline"]
-
     field_shrink = {}
     field_shrink["name_zh"] = {
         "base_pt": 13.0, "selected_pt": name["zh_size_pt"],
@@ -2354,7 +2272,6 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
         "roles": roles,
         "contact": tel_fax["contact"],
         "areas": areas["areas"],
-        "back_positions": back_positions,
         "field_sizes": selected_sizes,
         "exceptions": exceptions,
     }
@@ -2365,7 +2282,6 @@ def probe_card(cli, master_ctx, row, values, meta, text_size_mode="auto"):
         "roles": roles,
         "contact": tel_fax["contact"],
         "areas": areas["areas"],
-        "back_positions": back_positions,
         "field_sizes": selected_sizes,
         "field_shrink": field_shrink,
         "exceptions": exceptions,
@@ -2390,7 +2306,6 @@ def build_production_commands(master_ctx, selection):
     roles = selection["roles"]
     contact = selection["contact"]
     areas = selection["areas"]
-    back = selection["back_positions"]
 
     commands = []
 
@@ -2441,7 +2356,7 @@ def build_production_commands(master_ctx, selection):
 
     # 5) 背面 office／address：固定位置；面積欄位設定寬高
     set_style("FIELD_office_zh", sizes["office_zh"], leading_14(sizes["office_zh"]))
-    move_to("FIELD_office_zh", target_x=CONTENT_LEFT, target_y=back["office_zh_baseline"])
+    move_to("FIELD_office_zh", target_x=CONTENT_LEFT, target_y=OFFICE_ZH_BASELINE)
     office_frame = areas["office_en"]["frame"]
     set_style("FIELD_office_en", sizes["office_en"], leading_14(sizes["office_en"]))
     commands.append({"command": "text.areaOptions", "params": {
@@ -2450,7 +2365,7 @@ def build_production_commands(master_ctx, selection):
     }})
     move_to("FIELD_office_en", target_x=office_frame["x_pt"], target_y=office_frame["top_pt"])
     set_style("FIELD_address_zh", sizes["address_zh"], leading_14(sizes["address_zh"]))
-    move_to("FIELD_address_zh", target_x=CONTENT_LEFT, target_y=back["address_zh_baseline"])
+    move_to("FIELD_address_zh", target_x=CONTENT_LEFT, target_y=ADDRESS_ZH_BASELINE)
     addr_frame = areas["address_en"]["frame"]
     set_style("FIELD_address_en", sizes["address_en"], leading_14(sizes["address_en"]))
     commands.append({"command": "text.areaOptions", "params": {
@@ -2461,10 +2376,10 @@ def build_production_commands(master_ctx, selection):
 
     # 6) T｜F 同一行：fax x 動態＝tel 右邊界＋gap；只有 fax 時去 pipe 並移行首
     set_style("FIELD_tel", sizes["tel"], leading_14(sizes["tel"]))
-    move_to("FIELD_tel", target_x=CONTENT_LEFT, target_y=back["tel_fax_baseline"])
+    move_to("FIELD_tel", target_x=CONTENT_LEFT, target_y=TEL_FAX_BASELINE)
     set_style("FIELD_fax", sizes["fax"], leading_14(sizes["fax"]))
     fax_x = contact["fax_x_pt"] if contact.get("fax_moved") else None
-    move_to("FIELD_fax", target_x=fax_x, target_y=back["tel_fax_baseline"])
+    move_to("FIELD_fax", target_x=fax_x, target_y=TEL_FAX_BASELINE)
 
     # 7) 寫入 13 個可變欄位文字（空值明確設 ""，不留孤立前綴／pipe）
     for fid, spec in FIELD_SPECS.items():
@@ -2603,7 +2518,6 @@ def verify_model_doc(doc, master_ctx, selection, card_id):
     roles = selection["roles"]
     contact = selection["contact"]
     areas = selection["areas"]
-    back = selection["back_positions"]
     nodes = {}
     all_texts = []
     for layer in doc.get("layers", []):
@@ -2783,12 +2697,12 @@ def verify_model_doc(doc, master_ctx, selection, card_id):
         "FIELD_roles_zh": (roles["roles_zh_frame"]["x_pt"], roles["roles_zh_frame"]["top_pt"]),
         "FIELD_mobile": (CONTENT_LEFT, roles["mobile_baseline_pt"]),
         "FIELD_email": (CONTENT_LEFT, roles["email_baseline_pt"]),
-        "FIELD_office_zh": (CONTENT_LEFT, back["office_zh_baseline"]),
+        "FIELD_office_zh": (CONTENT_LEFT, OFFICE_ZH_BASELINE),
         "FIELD_office_en": (areas["office_en"]["frame"]["x_pt"], areas["office_en"]["frame"]["top_pt"]),
-        "FIELD_address_zh": (CONTENT_LEFT, back["address_zh_baseline"]),
+        "FIELD_address_zh": (CONTENT_LEFT, ADDRESS_ZH_BASELINE),
         "FIELD_address_en": (areas["address_en"]["frame"]["x_pt"], areas["address_en"]["frame"]["top_pt"]),
-        "FIELD_tel": (CONTENT_LEFT, back["tel_fax_baseline"]),
-        "FIELD_fax": (contact["fax_x_pt"], back["tel_fax_baseline"]),
+        "FIELD_tel": (CONTENT_LEFT, TEL_FAX_BASELINE),
+        "FIELD_fax": (contact["fax_x_pt"], TEL_FAX_BASELINE),
     }
     for fid, (ex, ey) in expected_pos.items():
         if fid == "FIELD_fax" and not contact.get("fax_text"):
@@ -3419,13 +3333,6 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
     selected_sizes.update(points["selected_sizes"])
     selected_sizes.update(tel_fax["selected_sizes"])
     selected_sizes.update(areas["selected_sizes"])
-
-    # Round 27：按實際行數計背面動態位置（同員工版；四欄全 2 行 @7pt 時＝v4 原位）。
-    back_positions = compute_back_positions(values, selected_sizes, areas["areas"])
-    areas["areas"]["office_en"]["frame"]["top_pt"] = back_positions["office_en_top"]
-    areas["areas"]["address_en"]["frame"]["top_pt"] = back_positions["address_en_top"]
-    tel_fax["contact"]["tel_fax_baseline_pt"] = back_positions["tel_fax_baseline"]
-
     field_shrink = {
         "name_zh": {
             "base_pt": 13.0, "selected_pt": name["zh_size_pt"],
@@ -3478,7 +3385,6 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
         "roles": roles,
         "contact": tel_fax["contact"],
         "areas": areas["areas"],
-        "back_positions": back_positions,
         "field_sizes": selected_sizes,
         "exceptions": exceptions,
         "name_zh_core": meta["name_zh_core"],
@@ -3503,7 +3409,6 @@ def probe_committee_card(cli, master_ctx, row, values, meta, text_size_mode="aut
         "roles": roles,
         "contact": tel_fax["contact"],
         "areas": areas["areas"],
-        "back_positions": back_positions,
         "field_sizes": selected_sizes,
         "field_shrink": field_shrink,
         "exceptions": exceptions,
@@ -3525,7 +3430,6 @@ def build_committee_commands(master_ctx, selection):
     roles = selection["roles"]
     contact = selection["contact"]
     areas = selection["areas"]
-    back = selection["back_positions"]
     commands = []
 
     def set_style(fid, size, leading):
@@ -3575,7 +3479,7 @@ def build_committee_commands(master_ctx, selection):
     # 5) back: office / address / tel-fax（沿用 v3 x=CONTENT_LEFT 18.825；
     #    Round 12：委員版卡背統一用員工版排版，address_zh／address_en／tel／fax 與 staff 相同 y）
     set_style("FIELD_office_zh", sizes["office_zh"], leading_14(sizes["office_zh"]))
-    move_to("FIELD_office_zh", target_x=CONTENT_LEFT, target_y=back["office_zh_baseline"])
+    move_to("FIELD_office_zh", target_x=CONTENT_LEFT, target_y=COMMITTEE_OFFICE_ZH_BASELINE)
     office_frame = areas["office_en"]["frame"]
     set_style("FIELD_office_en", sizes["office_en"], leading_14(sizes["office_en"]))
     commands.append({"command": "text.areaOptions", "params": {
@@ -3583,7 +3487,7 @@ def build_committee_commands(master_ctx, selection):
     }})
     move_to("FIELD_office_en", target_x=office_frame["x_pt"], target_y=office_frame["top_pt"])
     set_style("FIELD_address_zh", sizes["address_zh"], leading_14(sizes["address_zh"]))
-    move_to("FIELD_address_zh", target_x=CONTENT_LEFT, target_y=back["address_zh_baseline"])
+    move_to("FIELD_address_zh", target_x=CONTENT_LEFT, target_y=COMMITTEE_ADDRESS_ZH_BASELINE)
     addr_frame = areas["address_en"]["frame"]
     set_style("FIELD_address_en", sizes["address_en"], leading_14(sizes["address_en"]))
     commands.append({"command": "text.areaOptions", "params": {
@@ -3591,10 +3495,10 @@ def build_committee_commands(master_ctx, selection):
     }})
     move_to("FIELD_address_en", target_x=addr_frame["x_pt"], target_y=addr_frame["top_pt"])
     set_style("FIELD_tel", sizes["tel"], leading_14(sizes["tel"]))
-    move_to("FIELD_tel", target_x=CONTENT_LEFT, target_y=back["tel_fax_baseline"])
+    move_to("FIELD_tel", target_x=CONTENT_LEFT, target_y=COMMITTEE_TEL_FAX_BASELINE)
     set_style("FIELD_fax", sizes["fax"], leading_14(sizes["fax"]))
     fax_x = contact["fax_x_pt"] if contact.get("fax_moved") else None
-    move_to("FIELD_fax", target_x=fax_x, target_y=back["tel_fax_baseline"])
+    move_to("FIELD_fax", target_x=fax_x, target_y=COMMITTEE_TEL_FAX_BASELINE)
 
     # 6) write all 28 variable texts
     for fid, spec in COMMITTEE_FIELD_SPECS.items():
@@ -3635,7 +3539,6 @@ def verify_committee_doc(doc, master_ctx, selection, card_id):
     roles = selection["roles"]
     contact = selection["contact"]
     areas = selection["areas"]
-    back = selection["back_positions"]
     specs = master_ctx["specs"]
     nodes = {}
     all_texts = []
@@ -3798,12 +3701,12 @@ def verify_committee_doc(doc, master_ctx, selection, card_id):
         "FIELD_roles_zh": (roles["roles_zh_frame"]["x_pt"], roles["roles_zh_frame"]["top_pt"]),
         "FIELD_mobile": (COMMITTEE_CONTENT_LEFT, roles["mobile_baseline_pt"]),
         "FIELD_email": (COMMITTEE_CONTENT_LEFT, roles["email_baseline_pt"]),
-        "FIELD_office_zh": (CONTENT_LEFT, back["office_zh_baseline"]),
+        "FIELD_office_zh": (CONTENT_LEFT, COMMITTEE_OFFICE_ZH_BASELINE),
         "FIELD_office_en": (areas["office_en"]["frame"]["x_pt"], areas["office_en"]["frame"]["top_pt"]),
-        "FIELD_address_zh": (CONTENT_LEFT, back["address_zh_baseline"]),
+        "FIELD_address_zh": (CONTENT_LEFT, COMMITTEE_ADDRESS_ZH_BASELINE),
         "FIELD_address_en": (areas["address_en"]["frame"]["x_pt"], areas["address_en"]["frame"]["top_pt"]),
-        "FIELD_tel": (CONTENT_LEFT, back["tel_fax_baseline"]),
-        "FIELD_fax": (contact["fax_x_pt"], back["tel_fax_baseline"]),
+        "FIELD_tel": (CONTENT_LEFT, COMMITTEE_TEL_FAX_BASELINE),
+        "FIELD_fax": (contact["fax_x_pt"], COMMITTEE_TEL_FAX_BASELINE),
     }
     for fid, (ex, ey) in expected_pos.items():
         if fid == "FIELD_fax" and not contact.get("fax_text"):

@@ -4,9 +4,9 @@
 
 > 注意：本專案用於內部名片版面流程。`build-context/master/*.vectorcraft` 與 `build-context/fonts/` 內含組織使用的素材/字型，公開 fork 前請自行確認授權與內容是否適合公開。
 
-現行版本：**Round 27（2026-12-30）**——在 Round 26 基礎上，辦事處及地址四個長欄改為**按實際行數動態佔位**（單行唔再預留第二行空白；兩行才推落，後面欄位及電話跟住上移）；撤銷「細一級」、四長欄 1–2 行手動換行、行首空白縮排不變；母版 **v4**、規則 **v3.11**。詳細見「現行母版／規則」一節。
+現行版本：**Round 28（2026-12-30）**——回復 R26 版面：撤銷「細一級」、辦事處及地址四個長欄各支援 1–2 行手動換行與行首空白縮排，並**各自固定起點**（唔會按行數上移；單行時仍佔 2 行槽位留白）；R27 動態上移已撤回。母版 **v4**、規則 **v3.11**。
 
-> 部署狀態：線上容器現正運行 **Round 27**；Round 26（`9efaee3`）已被取代。
+> 部署狀態：線上容器現正運行 **Round 28**；Round 27（`37037c2`，已撤回）及 Round 26（`9efaee3`）已被取代。
 
 ## 功能
 
@@ -16,10 +16,9 @@
   - **單一「職銜」textarea**（`roles_zh`）：中英混合、由用戶自行排版，每行一項、最多 3 行；不區分中文／英文職銜，**不要求中英行數相同、不自動加 `-`、不自動分左右欄**；原文 lines 直出。
   - 聯絡資料：手提電話、電郵（必填）、電話、傳真（電話欄位 `maxlength` 已與後端對齊為 14 字元，會自動整理成 `+852 XXXX XXXX` 等格式）。
   - **辦事處及地址**（四個長欄均改用多行輸入）：辦事處（中文／英文，必填）、地址（中文／英文，必填），各最多 **2 行**；需要分行時可按 Enter，**行首空白會保留作縮排**。
-- **換行與空白鍵政策（Round 26；Round 27 動態佔位）**：
+- **換行與空白鍵政策（Round 26）**：
   - **職銜（`roles_zh`）**：每行一項、最多 **3 行**；逐行去除頭尾空白；4 行會即時提示「職銜最多 3 行，請減少行數。」。
   - **四長欄（`office_zh`、`office_en`、`address_zh`、`address_en`）**：各 **1–2 行**（手動換行加上面積欄自動折行合計，超過 2 行會回傳錯誤並阻止下載，例：「辦事處（英文）最多 2 行，請減少行數。」）。每行行尾去除空白，**首行及各行行首空白保留作縮排**；行內連續半形空格 1:1 保留、不設硬上限；Tab 與不換行空格會轉為半形空格；全形空格保留；頭尾空行自動去除，段中純空白行會提示「請刪去多餘嘅空行。」。
-  - **四個長欄按實際行數動態佔位（Round 27）**：單行時後面欄位即時上移，唔會預留空白行；填兩行時才推落；`STATIC_org_name` 頁腳固定母版原位。
   - **其餘 8 個單行欄**（`name_zh`、`name_title_zh`、`name_en`、`qualifications`、`tel`、`fax`、`mobile`、`email`）：一律只准單行；貼上含換行的內容會即時攔截，提示「呢一欄只可以填一行，請將內容合併成一行。」（後端稱謂換行提示為「稱謂不可分行，請輸入一行文字。」）。
 - **已撤銷「細一級」字級控制**：全卡一律沿用自動調整字級（不設「文字大小」單選按鈕）。如欄位已縮到最細字級，預覽會顯示提示：「〈欄位〉已用最細字級，請考慮縮短內容。」（提示不阻止下載）；若縮到最細仍放不下，則回傳 422 並禁用下載，不截字、不溢出。舊版瀏覽器分頁若仍送出 `text_size_mode: "compact"`，後端會靜默當作標準處理，其他非法值仍回 422。
 - **重設**：一鍵還原所有欄位及預設辦事處／地址／電話。
@@ -36,10 +35,11 @@
   - 2 個 ⓘ tooltip（稱謂、職銜），hover／focus／tap toggle；0 layout shift。
 - 錯誤訊息以友善繁體中文顯示；不會產生半成品 PDF 或下載。
 
-## 現行母版／規則（2026-12-30，Round 27；母版 v4）
+## 現行母版／規則（2026-12-30，Round 28；母版 v4）
 
+- **Round 28 更新**（用戶 2026-12-30 選「A：四欄各自固定」）：四個長欄各自固定座標、唔會按行數上移；Round 27 動態垂直流撤回；換行上限維持每欄最多 2 行（職銜 3 行）。
 - **Round 26 更新**（依用戶指示撤銷「細一級」，改為四長欄支援手動換行與空白排版）：
-  - **四長欄動態垂直流（Round 27）**：`office_zh`、`office_en`、`address_zh`、`address_en` 各 1–2 行，**全部左對齊**（確保行首空格縮排不會造成置中偏移），共用字級階梯 `7.0 → 6.5 → 6.0 → 5.5pt`（行距 `1.4 × 字級`：9.8／9.1／8.4／7.7）。按**實際行數**佔位：單行唔會預留第二行空白，兩行才推落；後面欄位及 T｜F 跟住上移（四欄全 2 行 @7pt 時位置與 v4 相同：office_en top 37.606、address_zh 65.8、address_en top 79.206、T｜F 106.5）；`STATIC_org_name` 頁腳固定母版原位。公式及 gap 記於 `master_v4_geometry.json` 的 `r27_dynamic_back_flow`。
+  - **四長欄固定 2 行槽位**：`office_zh`、`office_en`、`address_zh`、`address_en` 各 1–2 行，**全部左對齊**（確保行首空格縮排不會造成置中偏移），共用字級階梯 `7.0 → 6.5 → 6.0 → 5.5pt`（行距 `1.4 × 字級`：9.8／9.1／8.4／7.7）。即使只填 1 行，仍佔 2 行槽位高度，下方欄位不自動上移（組間留白因此變大，屬已接受設計決定）。
   - **`office_zh`／`address_zh`**：point 文字（無框）、x `18.825`、每行上限 `217.512pt`；無手動換行時維持單行、不自動折行，只縮字。`office_zh` 首基線 `24.300`（第 2 行 `34.100 / 33.400 / 32.700 / 32.000`）；`address_zh` 首基線 `65.800`（第 2 行 `75.600 / 74.900 / 74.200 / 73.500`）。
   - **`office_en`／`address_en`**：面積文字、高度 `2 × leading`、手動與自動折行合計 ≤2 行。`office_en` top `37.606`（7pt 首基線 `44.100`、w `155.050`）；`address_en` top `79.206`（7pt 首基線 `85.700`、w `165.0`）。
   - **`tel`／`fax` 同行**：基線改為 **`106.500`**（`fax` placeholder x `43.516`）；`org_name_zh` 基線 `117.522`；`org_name_en` 框 top `120.356`（首基線 `125.922`）。
@@ -49,8 +49,8 @@
 - **兩個母版都只剩 `FIELD_roles_zh`** 一個 roles area block（`FIELD_roles_en` 已於 Round 16 移除）；職銜字體 **mixed-run**：CJK 段 → Noto Sans TC Bold tracking 50；非 CJK 段 → Roboto Bold tracking 0。
   - **員工版 roles**：x `18.825`、w `217.512`、框 top `59.731` 固定（＝帶3 頂）、框高動態 `h = n × leading`；硬約束＝渲染墨跡底 ≤ `85.109`＋行數上限 3（4 行 422）；n≤2 → `7.0/9.8`（B0 `66.731`），n=3 → `6.5/9.0`（B0 `66.231`）；M/E floor-ladder（1–2 行 `90.365/100.165`，3 行 `92.231/102.031`）。
   - **委員版 roles**：x `18.825`、w `217.512`；ladder `5.5→5.0→4.5`；`B0` base `46.50`（quals `50.690`、name2 `53.718`、both `64.690`）；active 上限 3 行（4 行 422）；contact 錨定不變（`mobile_y=max(94.57,last+8.0)`、`email_y=mobile_y+10.62`、`email_y≤112.866`）。
-- **品牌字體**只准 Noto Sans TC（Bold／Regular／Thin）＋Roboto（Bold／Regular）；母版全部字體 `exact`、無 missing glyph。幾何清單見 `reports\assets_round26_layout\master_v4_geometry.json`（38,407 B，`5B48778B…`；已加 `approved_changes` 及 `r27_dynamic_back_flow`）。
-- **歷史版本註記**：Round 26（四長欄固定 2 行槽位、`9efaee3`）及 Round 25（`text_size_mode` auto/compact、v3 母版、`ba17680`）均已由 Round 27 取代；Round 22 及更早版本均屬歷史。
+- **品牌字體**只准 Noto Sans TC（Bold／Regular／Thin）＋Roboto（Bold／Regular）；母版全部字體 `exact`、無 missing glyph。幾何清單見 `reports\assets_round26_layout\master_v4_geometry.json`（36,515 B，`819E49D7…`；已加 `approved_changes` 及 Round 28 決定註記）。
+- **歷史版本註記**：Round 27（`37037c2`，背面動態上移）已撤回；Round 26（四長欄固定 2 行槽位、`9efaee3`）及 Round 25（`text_size_mode` auto/compact、v3 母版、`ba17680`）均屬歷史。
 
 ## 架構
 
@@ -59,7 +59,7 @@ Browser (single-page HTML/CSS/JS)
         │ JSON API
 Python stdlib HTTP server (server.py)
         │ subprocess（每次請求寫暫存 CSV／呼叫生成器）
-generate_namecards.py（Round 27：背面四長欄按實際行數動態垂直流；沿用 auto 縮字階梯、四長欄多行、line_texts）
+generate_namecards.py（Round 26：沿用 auto 縮字階梯、四長欄多行幾何常數、line_texts）
         │ subprocess
 vectorcraft-cli（Linux x86_64 0.26.0）
         │
@@ -70,13 +70,13 @@ vectorcraft-cli（Linux x86_64 0.26.0）
 - Fonts 目錄：`NotoSansTC-VF.ttf`、`Roboto-VF.ttf`（現行母版只用 Noto Sans TC／Roboto 品牌字重；`Play-Bold.ttf` 為早期遺留，未用於現行母版）
 - 沒有外部網絡請求；沒有前端第三方資源
 - 沒有持久化資料：每次預覽／匯出在 `/tmp` 建立暫存，完成後即時刪除
-- 現行本機檔案版本（Round 27，已 redeploy）：
+- 現行本機檔案版本（Round 28，已 redeploy）：
   - 前端 `app/static/index.html`＝`build-context/static/index.html`：`4D4246095A7B421746673F222AFE83CDDB10434F8376D577C32D39F4179332B4`（66,959 B；Round 26 已移除「細一級」、四長欄改 textarea、電話 `maxlength="14"`、`limiting_fields` 新文案）
   - 後端 `app/server.py`：`D2956F6D78385CDCD1C4FE9A13D893D1DC3C99E915973594C1A1DE2F787B5934`（31,776 B）
-  - 生成器 `build-context/tools/generate_namecards.py`：`729B6D76346BFF560673524E1ADC45A613AC66E743485E964ABCF03B5EAB2256`（204,750 B；v3.4）
+  - 生成器 `build-context/tools/generate_namecards.py`：`7A400266D32821D28A1A7CE590173BDE3B487322523F2D3C3925D52E154DEC5E`（199,884 B）
   - 母版 v4（兩版）：staff `352EF12F…`（402,631 B）、committee `7E98BF56…`（403,755 B）
   - 規則 v3.11：`0F34F030…`（110,169 B）
-  - 線上容器：**Round 27**；Round 26（`9efaee3`）已被取代，可經 git 歷史回滾。
+  - 線上容器：**Round 28**；Round 27（已撤回）及 Round 26 已被取代，可經 git 歷史回滾。
 
 ## 檔案
 
@@ -161,8 +161,8 @@ docker run --rm -p 8090:8080 namecard-marker:latest
 - 無登入；只適合公司內聯網。需要保護 PII 時可加 `NAMECARD_AUTH`，或放喺 Wiki.js / 反向代理後面。
 - 每次改完欄位都會重新生成整個 PDF（約 1 秒）；如要更快可改生成器加 preview-only 模式（跳過 PDF／vectorcraft）。
 - QR 沿用舊卡固定向量；動態 QR、列印出血版（90×54mm 獨立卡）等屬未做擴充（非現行需求）。
-- 四長欄按實際行數動態佔位（Round 27；四欄全 2 行 @7pt 時與 v4 原位相同）；`STATIC_org_name` 頁腳固定母版原位，短內容時頁腳上方留白會較多；`office_zh`／`address_zh` 無手動換行時不自動折行，只縮字。
-- 舊 staff baseline 及 old two-column roles 屬歷史；現行 Round 27 規則以 `master_rules.md` v3.11（§0、§4.2、§5.5、§5.11、§11.5）＋`master_v4_geometry.json` 的 `r27_dynamic_back_flow` 為準。
+- 四長欄各自固定起點（Round 28 恢復 R26 版面）；1 行內容時組間留白會較寬（用戶選擇接受）；`office_zh`／`address_zh` 無手動換行時不自動折行，只縮字。
+- 舊 staff baseline 及 old two-column roles 屬歷史；現行 Round 28 規則以 `master_rules.md` v3.11（§0、§4.2、§5.5、§5.11、§11.5）為準。
 
 ## 授權
 
